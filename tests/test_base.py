@@ -278,6 +278,14 @@ def test_nrows():
     ]
 
 
+def test_nrows_zero():
+    reader = CalamineWorkbook.from_object(PATH / "base.xlsx")
+    sheet = reader.get_sheet_by_name("Sheet3")
+
+    assert sheet.to_python(nrows=0) == []
+    assert sheet.to_python(skip_empty_area=False, nrows=0) == []
+
+
 @pytest.mark.parametrize(
     "path",
     [
