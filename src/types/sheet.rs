@@ -6,7 +6,7 @@ use pyo3::class::basic::CompareOp;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
-use crate::CellValue;
+use crate::{CalamineWorkbook, CellValue};
 
 #[pyclass(eq, eq_int, from_py_object)]
 #[derive(Clone, Debug, PartialEq)]
@@ -175,7 +175,7 @@ pub struct CalamineSheet {
     name: String,
     range: Arc<Range<Data>>,
     merged_cell_ranges: Option<Vec<Dimensions>>,
-    hyperlinks: Option<Vec<calamine::Hyperlink>>,
+    workbook: Option<Py<CalamineWorkbook>>,
 }
 
 impl CalamineSheet {
@@ -183,13 +183,13 @@ impl CalamineSheet {
         name: String,
         range: Range<Data>,
         merged_cell_ranges: Option<Vec<Dimensions>>,
-        hyperlinks: Option<Vec<calamine::Hyperlink>>,
+        workbook: Option<Py<CalamineWorkbook>>,
     ) -> Self {
         CalamineSheet {
             name,
             range: Arc::new(range),
             merged_cell_ranges,
-            hyperlinks,
+            workbook,
         }
     }
 }
@@ -275,10 +275,15 @@ impl CalamineSheet {
     }
 
     #[getter]
-    fn hyperlinks(slf: PyRef<'_, Self>) -> Option<Vec<Hyperlink>> {
-        slf.hyperlinks
-            .as_ref()
-            .map(|h| h.iter().map(Hyperlink::from).collect())
+    fn hyperlinks(&self, py: Python<'_>) -> PyResult<Option<Vec<Hyperlink>>> {
+        let Some(workbook) = &self.workbook else {
+            return Ok(None);
+        };
+        let mut workbook = workbook.bind(py).try_borrow_mut()?;
+        let workbook: &mut CalamineWorkbook = &mut workbook;
+        let name = &self.name;
+        let hyperlinks = py.detach(|| workbook.sheet_hyperlinks(name))?;
+        Ok(hyperlinks.map(|h| h.iter().map(Hyperlink::from).collect()))
     }
 }
 

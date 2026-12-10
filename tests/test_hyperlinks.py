@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from python_calamine import CalamineWorkbook
+from python_calamine import CalamineWorkbook, WorkbookClosed
 
 PATH = Path(__file__).parent / "data"
 
@@ -51,3 +51,22 @@ def test_hyperlinks_not_supported(file):
     reader = CalamineWorkbook.from_object(PATH / file)
 
     assert None is reader.get_sheet_by_index(0).hyperlinks
+
+
+def test_hyperlinks_read_once_per_sheet():
+    reader = CalamineWorkbook.from_object(PATH / "hyperlinks_escaped.xlsx")
+    sheet = reader.get_sheet_by_name("Links")
+    hyperlinks = sheet.hyperlinks
+    reader.close()
+
+    assert hyperlinks is not None
+    assert len(hyperlinks) == 9
+    assert [h.range for h in sheet.hyperlinks] == [h.range for h in hyperlinks]
+
+
+def test_hyperlinks_workbook_closed():
+    with CalamineWorkbook.from_object(PATH / "hyperlinks_escaped.xlsx") as reader:
+        sheet = reader.get_sheet_by_name("Links")
+
+    with pytest.raises(WorkbookClosed):
+        sheet.hyperlinks

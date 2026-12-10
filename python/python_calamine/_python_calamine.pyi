@@ -148,10 +148,14 @@ class CalamineSheet:
     def hyperlinks(self) -> list[Hyperlink] | None:
         """Return a copy of hyperlinks.
 
-        Support only for xlsx.
+        Support only for xlsx. The workbook reads the hyperlinks of a sheet on
+        first access, so the workbook must still be open.
 
         Returns:
             list of hyperlinks or None for unsupported format
+
+        Raises:
+            WorkbookClosed: if the workbook is closed before the first access.
         """
 
 @typing.final

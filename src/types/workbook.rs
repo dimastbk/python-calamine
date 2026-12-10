@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read};
 use std::path::PathBuf;
@@ -229,6 +230,7 @@ pub struct CalamineWorkbook {
     #[pyo3(get)]
     sheet_names: Vec<String>,
     table_names: Option<Vec<String>>,
+    hyperlinks: HashMap<String, Option<Vec<Hyperlink>>>,
 }
 
 #[pymethods]
@@ -279,13 +281,19 @@ impl CalamineWorkbook {
     }
 
     #[pyo3(name = "get_sheet_by_name")]
-    fn py_get_sheet_by_name(&mut self, py: Python<'_>, name: &str) -> PyResult<CalamineSheet> {
-        py.detach(|| self.get_sheet_by_name(name))
+    fn py_get_sheet_by_name(slf: Bound<'_, Self>, name: &str) -> PyResult<CalamineSheet> {
+        let workbook = Self::sheet_workbook(&slf);
+        let mut this = slf.borrow_mut();
+        let this: &mut Self = &mut this;
+        slf.py().detach(|| this.get_sheet_by_name(name, workbook))
     }
 
     #[pyo3(name = "get_sheet_by_index")]
-    fn py_get_sheet_by_index(&mut self, py: Python<'_>, index: usize) -> PyResult<CalamineSheet> {
-        py.detach(|| self.get_sheet_by_index(index))
+    fn py_get_sheet_by_index(slf: Bound<'_, Self>, index: usize) -> PyResult<CalamineSheet> {
+        let workbook = Self::sheet_workbook(&slf);
+        let mut this = slf.borrow_mut();
+        let this: &mut Self = &mut this;
+        slf.py().detach(|| this.get_sheet_by_index(index, workbook))
     }
 
     #[getter]
@@ -370,6 +378,7 @@ impl CalamineWorkbook {
             sheets_metadata,
             sheet_names,
             table_names,
+            hyperlinks: HashMap::new(),
         })
     }
 
@@ -390,28 +399,53 @@ impl CalamineWorkbook {
             sheets_metadata,
             sheet_names,
             table_names,
+            hyperlinks: HashMap::new(),
         })
     }
 
-    fn get_sheet_by_name(&mut self, name: &str) -> PyResult<CalamineSheet> {
+    // Only xlsx has hyperlinks. Sheets of other formats get no workbook
+    // reference, so they do not keep the workbook alive.
+    fn sheet_workbook(slf: &Bound<'_, Self>) -> Option<Py<Self>> {
+        matches!(slf.borrow().workbook_type, WorkbookType::Xlsx).then(|| slf.clone().unbind())
+    }
+
+    fn get_sheet_by_name(
+        &mut self,
+        name: &str,
+        workbook: Option<Py<Self>>,
+    ) -> PyResult<CalamineSheet> {
         let range = self.sheets.worksheet_range(name)?;
         let merge_cells_range = self.sheets.worksheet_merge_cells(name)?;
-        let hyperlinks = self.sheets.worksheet_hyperlinks(name)?;
         Ok(CalamineSheet::new(
             name.to_owned(),
             range,
             merge_cells_range,
-            hyperlinks,
+            workbook,
         ))
     }
 
-    fn get_sheet_by_index(&mut self, index: usize) -> PyResult<CalamineSheet> {
+    // Reading hyperlinks scans the sheet XML again, so it happens only on
+    // request, and only once per sheet name.
+    pub(crate) fn sheet_hyperlinks(&mut self, name: &str) -> PyResult<Option<Vec<Hyperlink>>> {
+        if let Some(hyperlinks) = self.hyperlinks.get(name) {
+            return Ok(hyperlinks.clone());
+        }
+        let hyperlinks = self.sheets.worksheet_hyperlinks(name)?;
+        self.hyperlinks.insert(name.to_owned(), hyperlinks.clone());
+        Ok(hyperlinks)
+    }
+
+    fn get_sheet_by_index(
+        &mut self,
+        index: usize,
+        workbook: Option<Py<Self>>,
+    ) -> PyResult<CalamineSheet> {
         let name = self
             .sheet_names
             .get(index)
             .ok_or_else(|| WorksheetNotFound::new_err(format!("Worksheet '{index}' not found")))?
             .to_string();
-        self.get_sheet_by_name(&name)
+        self.get_sheet_by_name(&name, workbook)
     }
 
     fn get_table_by_name(&mut self, name: &str) -> PyResult<CalamineTable> {
