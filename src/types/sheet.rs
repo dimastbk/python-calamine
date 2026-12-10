@@ -203,7 +203,14 @@ impl CalamineSheet {
         } else if let Some(end) = slf.range.end() {
             Arc::new(slf.range.range(
                 (0, 0),
-                (if nrows > end.0 { end.0 } else { nrows - 1 }, end.1),
+                (
+                    if nrows > end.0 {
+                        end.0
+                    } else {
+                        nrows.saturating_sub(1)
+                    },
+                    end.1,
+                ),
             ))
         } else {
             Arc::clone(&slf.range)
