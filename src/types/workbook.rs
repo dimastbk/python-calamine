@@ -1,6 +1,6 @@
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use calamine::{
     open_workbook_auto, open_workbook_auto_from_rs, Error as CalamineCrateError, Reader, Sheets,
@@ -247,8 +247,7 @@ impl CalamineWorkbook {
         path: Py<PyAny>,
         load_tables: bool,
     ) -> PyResult<Self> {
-        if let Ok(string_ref) = path.extract::<PathBuf>(py) {
-            let path = string_ref.to_string_lossy().to_string();
+        if let Ok(path) = path.extract::<PathBuf>(py) {
             return py.detach(|| Self::from_path(&path, load_tables));
         }
 
@@ -316,8 +315,7 @@ impl CalamineWorkbook {
         path_or_filelike: Py<PyAny>,
         load_tables: bool,
     ) -> PyResult<Self> {
-        if let Ok(string_ref) = path_or_filelike.extract::<PathBuf>(py) {
-            let path = string_ref.to_string_lossy().to_string();
+        if let Ok(path) = path_or_filelike.extract::<PathBuf>(py) {
             return py.detach(|| Self::from_path(&path, load_tables));
         }
 
@@ -350,7 +348,7 @@ impl CalamineWorkbook {
         })
     }
 
-    pub fn from_path(path: &str, load_tables: bool) -> PyResult<Self> {
+    pub fn from_path(path: &Path, load_tables: bool) -> PyResult<Self> {
         let mut sheets = SheetsEnum::File(open_workbook_auto(path).map_err(Error::Calamine)?);
         let sheet_names = sheets.sheet_names().to_owned();
         let sheets_metadata = sheets.sheets_metadata().to_owned();
@@ -361,7 +359,7 @@ impl CalamineWorkbook {
             table_names = Some(sheets.table_names()?);
         }
         Ok(Self {
-            path: Some(path.to_string()),
+            path: Some(path.to_string_lossy().into_owned()),
             workbook_type: WorkbookType::from(&sheets),
             sheets,
             sheets_metadata,

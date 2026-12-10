@@ -1,3 +1,4 @@
+import os
 from datetime import date, datetime, time, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -356,6 +357,22 @@ def test_path(path):
 def test_path_error():
     with pytest.raises(TypeError):
         CalamineWorkbook.from_path(object())
+
+
+def test_path_not_utf8(tmp_path):
+    # File names on Linux can be any bytes; Python keeps invalid UTF-8 as
+    # surrogate escapes (os.fsdecode), and the file must still open.
+    data = (PATH / "base.xlsx").read_bytes()
+    try:
+        path = tmp_path / os.fsdecode(b"base\xff.xlsx")
+        path.write_bytes(data)
+    except (OSError, UnicodeError):
+        pytest.skip("the file system does not allow non-UTF-8 file names")
+
+    sheet_names = CalamineWorkbook.from_path(PATH / "base.xlsx").sheet_names
+    for obj in (path, str(path)):
+        assert CalamineWorkbook.from_path(obj).sheet_names == sheet_names
+        assert CalamineWorkbook.from_object(obj).sheet_names == sheet_names
 
 
 @pytest.mark.parametrize(
