@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from python_calamine import (
+    CalamineError,
     CalamineWorkbook,
     PasswordError,
     WorkbookClosed,
@@ -284,6 +285,21 @@ def test_nrows_zero():
 
     assert sheet.to_python(nrows=0) == []
     assert sheet.to_python(skip_empty_area=False, nrows=0) == []
+
+
+def test_to_python_padding_far_cell():
+    # The only cell is XFD1048576 in a 5 KB file. Padding the empty area must
+    # raise a normal exception instead of allocating the whole grid.
+    reader = CalamineWorkbook.from_object(PATH / "far_cell.xlsx")
+    sheet = reader.get_sheet_by_index(0)
+
+    assert sheet.to_python() == [["x"]]
+    assert sheet.to_python(skip_empty_area=False, nrows=2) == [
+        [""] * 16384,
+        [""] * 16384,
+    ]
+    with pytest.raises(CalamineError, match="Cell limit exceeded"):
+        sheet.to_python(skip_empty_area=False)
 
 
 @pytest.mark.parametrize(

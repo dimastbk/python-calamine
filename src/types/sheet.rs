@@ -6,7 +6,11 @@ use pyo3::class::basic::CompareOp;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
-use crate::CellValue;
+use crate::{CalamineError, CellValue};
+
+/// Largest padded output of `to_python(skip_empty_area=False)`, in cells. It is
+/// the same value as calamine's `MAX_CELLS` limit for the ranges it builds.
+const MAX_PADDED_CELLS: u64 = 100_000_000;
 
 #[pyclass(eq, eq_int, from_py_object)]
 #[derive(Clone, Debug, PartialEq)]
@@ -193,34 +197,52 @@ impl CalamineSheet {
         skip_empty_area: bool,
         nrows: Option<u32>,
     ) -> PyResult<Bound<'_, PyList>> {
-        let nrows = match nrows {
-            Some(nrows) => nrows,
-            None => slf.range.end().map_or(0, |end| end.0 + 1),
+        let py = slf.py();
+        let range = &slf.range;
+        let py_list = PyList::empty(py);
+
+        let (start, end) = match (range.start(), range.end()) {
+            (Some(start), Some(end)) => (start, end),
+            _ => return Ok(py_list),
         };
+        if skip_empty_area || start == (0, 0) {
+            let nrows = nrows.map_or(usize::MAX, |nrows| nrows as usize);
+            for row in range.rows().take(nrows) {
+                let py_row = PyList::new(py, row.iter().map(<&Data as Into<CellValue>>::into))?;
+                py_list.append(py_row)?;
+            }
+            return Ok(py_list);
+        }
 
-        let range = if skip_empty_area || Some((0, 0)) == slf.range.start() {
-            Arc::clone(&slf.range)
-        } else if let Some(end) = slf.range.end() {
-            Arc::new(slf.range.range(
-                (0, 0),
-                (
-                    if nrows > end.0 {
-                        end.0
-                    } else {
-                        nrows.saturating_sub(1)
-                    },
-                    end.1,
-                ),
-            ))
-        } else {
-            Arc::clone(&slf.range)
-        };
+        // Pad the empty area before the data row by row instead of building a
+        // dense `Range` from (0, 0). The padded size comes from cell positions in
+        // the file, so a small file could otherwise ask for a huge allocation and
+        // abort the process. Like calamine, refuse more than MAX_PADDED_CELLS.
+        let width = u64::from(end.1) + 1;
+        let height = (u64::from(end.0) + 1).min(nrows.map_or(u64::MAX, u64::from));
+        let requested = height.saturating_mul(width);
+        if requested > MAX_PADDED_CELLS {
+            return Err(CalamineError::new_err(format!(
+                "Cell limit exceeded ({requested} cells requested, max {MAX_PADDED_CELLS})"
+            )));
+        }
+        let width = width as usize;
+        let empty_rows = start.0 as usize;
+        let empty_cols = start.1 as usize;
+        let empty_row_iter = std::iter::repeat_n(CellValue::Empty, width);
 
-        let py_list = PyList::empty(slf.py());
-
-        for row in range.rows().take(nrows as usize) {
-            let py_row = PyList::new(slf.py(), row.iter().map(<&Data as Into<CellValue>>::into))?;
-
+        for row in std::iter::repeat_n(None, empty_rows)
+            .chain(range.rows().map(Some))
+            .take(height as usize)
+        {
+            let py_row = match row {
+                None => PyList::new(py, empty_row_iter.clone())?,
+                Some(row) => PyList::new(
+                    py,
+                    std::iter::repeat_n(CellValue::Empty, empty_cols)
+                        .chain(row.iter().map(<&Data as Into<CellValue>>::into)),
+                )?,
+            };
             py_list.append(py_row)?;
         }
 
