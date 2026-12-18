@@ -300,13 +300,8 @@ impl CalamineWorkbook {
         slf
     }
 
-    fn __exit__(
-        &mut self,
-        _exc_type: Py<PyAny>,
-        _exc_value: Py<PyAny>,
-        _traceback: Py<PyAny>,
-    ) -> PyResult<()> {
-        self.close()
+    fn __exit__(&mut self, _exc_type: Py<PyAny>, _exc_value: Py<PyAny>, _traceback: Py<PyAny>) {
+        self.sheets = SheetsEnum::None;
     }
 }
 
