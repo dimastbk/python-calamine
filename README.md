@@ -51,6 +51,26 @@ workbook.get_sheet_by_name("Sheet1").to_python(skip_empty_area=False)
 # ]
 ```
 
+By default, spreadsheet errors and empty cells both become `""`. Pass
+`preserve_errors=True` to `sheet.to_python()`, `sheet.iter_rows()` or
+`table.to_python()` to receive a `CellError` for each error cell.
+
+```python
+from python_calamine import CellError
+
+sheet = workbook.get_sheet_by_index(0)
+for row in sheet.iter_rows(preserve_errors=True):
+    for cell in row:
+        if isinstance(cell, CellError):
+            print(cell.type, cell.value)
+            # CellErrorType.Ref #REF!
+            # CellErrorType.Other #ССЫЛКА!
+```
+
+Unrecognized errors, including localized ODS errors, keep their text in
+`value` and have type `CellErrorType.Other`. The specific error `#UNKNOWN!`
+has type `CellErrorType.Unknown`. Literal text stays a string.
+
 Workbook document properties, such as the author, are available for xlsx, xlsb, xls and ods files.
 ```python
 from python_calamine import CalamineWorkbook
