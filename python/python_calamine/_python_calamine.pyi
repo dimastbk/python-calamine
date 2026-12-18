@@ -13,24 +13,24 @@ class ReadBuffer(typing.Protocol):
     def read(self, __size: int = ...) -> bytes | None: ...
 
 @typing.final
-class CellErrorType:
-    Div0: typing.ClassVar[CellErrorType]
-    NA: typing.ClassVar[CellErrorType]
-    Name: typing.ClassVar[CellErrorType]
-    Null: typing.ClassVar[CellErrorType]
-    Num: typing.ClassVar[CellErrorType]
-    Ref: typing.ClassVar[CellErrorType]
-    Value: typing.ClassVar[CellErrorType]
-    GettingData: typing.ClassVar[CellErrorType]
-    Spill: typing.ClassVar[CellErrorType]
-    Calc: typing.ClassVar[CellErrorType]
-    Blocked: typing.ClassVar[CellErrorType]
-    Unknown: typing.ClassVar[CellErrorType]
-    Field: typing.ClassVar[CellErrorType]
-    Connect: typing.ClassVar[CellErrorType]
-    Busy: typing.ClassVar[CellErrorType]
-    Python: typing.ClassVar[CellErrorType]
-    Other: typing.ClassVar[CellErrorType]
+class CellErrorType(enum.Enum):
+    Div0 = typing.cast(CellErrorType, ...)
+    NA = typing.cast(CellErrorType, ...)
+    Name = typing.cast(CellErrorType, ...)
+    Null = typing.cast(CellErrorType, ...)
+    Num = typing.cast(CellErrorType, ...)
+    Ref = typing.cast(CellErrorType, ...)
+    Value = typing.cast(CellErrorType, ...)
+    GettingData = typing.cast(CellErrorType, ...)
+    Spill = typing.cast(CellErrorType, ...)
+    Calc = typing.cast(CellErrorType, ...)
+    Blocked = typing.cast(CellErrorType, ...)
+    Unknown = typing.cast(CellErrorType, ...)
+    Field = typing.cast(CellErrorType, ...)
+    Connect = typing.cast(CellErrorType, ...)
+    Busy = typing.cast(CellErrorType, ...)
+    Python = typing.cast(CellErrorType, ...)
+    Other = typing.cast(CellErrorType, ...)
 
 @typing.final
 class CellError:
