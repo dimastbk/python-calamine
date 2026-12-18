@@ -10,7 +10,7 @@ const MINYEAR: i32 = 1;
 /// The largest year number allowed in a date or datetime object. MAXYEAR is 9999.
 const MAXYEAR: i32 = 9999;
 
-#[pyclass(eq, frozen, from_py_object, module = "python_calamine")]
+#[pyclass(eq, frozen, from_py_object)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum CellErrorType {
     Div0,
