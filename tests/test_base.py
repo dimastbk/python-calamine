@@ -420,6 +420,13 @@ def test_close_workbook_double():
         reader.close()
 
 
+def test_context_manager_preserves_error_after_close():
+    with pytest.raises(ValueError, match="original"):
+        with CalamineWorkbook.from_path(PATH / "base.xlsx") as reader:
+            reader.close()
+            raise ValueError("original")
+
+
 def test_datetime_overflow():
     reader = CalamineWorkbook.from_path(PATH / "issue139.xlsx")
 
