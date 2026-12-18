@@ -2,10 +2,13 @@ import os
 from datetime import date, datetime, time, timedelta
 from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from python_calamine import (
     CalamineWorkbook,
+    CellError,
+    CellErrorType,
     PasswordError,
     WorkbookClosed,
     WorksheetNotFound,
@@ -432,3 +435,67 @@ def test_datetime_overflow():
 
     # 2994626.0 = 10099-01-01
     assert reader.get_sheet_by_index(0).to_python() == [["date"], [2994626.0]]
+
+
+def test_ods_cell_errors():
+    cells = "".join(
+        '<table:table-cell office:value-type="string" calcext:value-type="error" '
+        f'office:string-value=""><text:p>{value}</text:p></table:table-cell>'
+        for value in ("#REF!", "#ССЫЛКА!", "Err:509", "#UNKNOWN!")
+    )
+    content = f"""<office:spreadsheet>
+        <table:table table:name="Errors"><table:table-row>
+        {cells}
+        <table:table-cell/>
+        <table:table-cell office:value-type="string"><text:p>#ССЫЛКА!</text:p></table:table-cell>
+        </table:table-row></table:table>
+        </office:spreadsheet>""".encode()
+    buffer = BytesIO()
+    with ZipFile(PATH / "base.ods") as src, ZipFile(buffer, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "content.xml":
+                start = data.index(b"<office:spreadsheet")
+                end = data.index(b"</office:spreadsheet>") + len(
+                    b"</office:spreadsheet>"
+                )
+                data = data[:start] + content + data[end:]
+            dst.writestr(name, data)
+    buffer.seek(0)
+    sheet = CalamineWorkbook.from_filelike(buffer).get_sheet_by_index(0)
+    assert sheet.to_python() == list(sheet.iter_rows()) == [[""] * 5 + ["#ССЫЛКА!"]]
+    expected = [
+        [
+            CellError(type=CellErrorType.Ref, value="#REF!"),
+            CellError(CellErrorType.Other, "#ССЫЛКА!"),
+            CellError(CellErrorType.Other, "Err:509"),
+            CellError(CellErrorType.Unknown, "#UNKNOWN!"),
+            "",
+            "#ССЫЛКА!",
+        ]
+    ]
+    rows = sheet.to_python(preserve_errors=True)
+    assert rows == expected
+    assert list(sheet.iter_rows(preserve_errors=True)) == expected
+    error = rows[0][1]
+    assert error.type == CellErrorType.Other
+    assert str(error) == error.value == "#ССЫЛКА!"
+
+
+def test_xlsx_table_cell_error():
+    buffer = BytesIO()
+    with ZipFile(PATH / "table-multiple.xlsx") as src, ZipFile(buffer, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "xl/worksheets/sheet1.xml":
+                data = data.replace(
+                    b'<c r="C2"><v>50</v>', b'<c r="C2" t="e"><v>#DIV/0!</v>'
+                )
+            dst.writestr(name, data)
+    buffer.seek(0)
+    reader = CalamineWorkbook.from_filelike(buffer, load_tables=True)
+    table = reader.get_table_by_name("Inventory")
+    assert table.to_python()[0][2] == ""
+    assert table.to_python(preserve_errors=True)[0][2] == CellError(
+        CellErrorType.Div0, "#DIV/0!"
+    )
