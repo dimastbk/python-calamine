@@ -37,13 +37,14 @@ workbook.get_sheet_by_name("Sheet1").to_python()
 # ]
 ```
 
-By default, calamine skips empty rows/cols before data. For suppress this behaviour, set `skip_empty_area` to `False`.
+By default, Calamine skips empty rows and columns before the data. Set `skip_empty_area` to `False` to keep them. In this example, the data starts in A2, so the result includes an empty first row.
 ```python
 from python_calamine import CalamineWorkbook
 
-workbook = CalamineWorkbook.from_path("file.xlsx").get_sheet_by_name("Sheet1").to_python(skip_empty_area=False)
+workbook = CalamineWorkbook.from_path("file.xlsx")
+workbook.get_sheet_by_name("Sheet1").to_python(skip_empty_area=False)
 # [
-# [",  ",  ",  ",  ",  ",  "],
+# ["",  "",  "",  "",  "",  "",  ""],
 # ["1",  "2",  "3",  "4",  "5",  "6",  "7"],
 # ["1",  "2",  "3",  "4",  "5",  "6",  "7"],
 # ["1",  "2",  "3",  "4",  "5",  "6",  "7"],
