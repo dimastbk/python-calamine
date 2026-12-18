@@ -6,7 +6,7 @@ use pyo3::class::basic::CompareOp;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
-use crate::CellValue;
+use crate::{CalamineWorkbook, CellValue};
 
 #[pyclass(eq, eq_int, from_py_object)]
 #[derive(Clone, Debug, PartialEq)]
@@ -130,11 +130,52 @@ impl SheetMetadata {
 }
 
 #[pyclass]
+pub struct Hyperlink {
+    #[pyo3(get)]
+    range: ((u32, u32), (u32, u32)),
+    #[pyo3(get)]
+    target: Option<String>,
+    #[pyo3(get)]
+    location: Option<String>,
+    #[pyo3(get)]
+    displayed_text: Option<String>,
+    #[pyo3(get)]
+    tooltip: Option<String>,
+}
+
+#[pymethods]
+impl Hyperlink {
+    fn __repr__(&self) -> PyResult<String> {
+        let repr_option =
+            |v: &Option<String>| v.as_ref().map_or("None".to_string(), |s| format!("{s:?}"));
+        Ok(format!(
+            "Hyperlink(range={:?}, target={}, location={})",
+            self.range,
+            repr_option(&self.target),
+            repr_option(&self.location)
+        ))
+    }
+}
+
+impl From<&calamine::Hyperlink> for Hyperlink {
+    fn from(value: &calamine::Hyperlink) -> Self {
+        Hyperlink {
+            range: (value.range.start, value.range.end),
+            target: value.target.clone(),
+            location: value.location.clone(),
+            displayed_text: value.displayed_text.clone(),
+            tooltip: value.tooltip.clone(),
+        }
+    }
+}
+
+#[pyclass]
 pub struct CalamineSheet {
     #[pyo3(get)]
     name: String,
     range: Arc<Range<Data>>,
     merged_cell_ranges: Option<Vec<Dimensions>>,
+    workbook: Option<Py<CalamineWorkbook>>,
 }
 
 impl CalamineSheet {
@@ -142,11 +183,13 @@ impl CalamineSheet {
         name: String,
         range: Range<Data>,
         merged_cell_ranges: Option<Vec<Dimensions>>,
+        workbook: Option<Py<CalamineWorkbook>>,
     ) -> Self {
         CalamineSheet {
             name,
             range: Arc::new(range),
             merged_cell_ranges,
+            workbook,
         }
     }
 }
@@ -236,6 +279,18 @@ impl CalamineSheet {
         slf.merged_cell_ranges
             .as_ref()
             .map(|r| r.iter().map(|d| (d.start, d.end)).collect())
+    }
+
+    #[getter]
+    fn hyperlinks(&self, py: Python<'_>) -> PyResult<Option<Vec<Hyperlink>>> {
+        let Some(workbook) = &self.workbook else {
+            return Ok(None);
+        };
+        let mut workbook = workbook.bind(py).try_borrow_mut()?;
+        let workbook: &mut CalamineWorkbook = &mut workbook;
+        let name = &self.name;
+        let hyperlinks = py.detach(|| workbook.sheet_hyperlinks(name))?;
+        Ok(hyperlinks.map(|h| h.iter().map(Hyperlink::from).collect()))
     }
 }
 
