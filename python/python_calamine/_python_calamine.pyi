@@ -224,8 +224,9 @@ class CalamineSheet:
         """Return a copy of merged cell ranges.
 
         For XLSX, XLS and XLSB, each range contains the start and end
-        coordinates as zero-based (row, column) pairs. Returns an empty
-        list if the sheet has no merged cells, or None for ODS.
+        coordinates as zero-based (row, column) pairs. Returns None for
+        ODS or if load_merged_cells was False. Otherwise, a sheet with
+        no merged cells returns an empty list.
         """
 
 @typing.final
@@ -420,11 +421,16 @@ class CalamineWorkbook:
         exc_val: BaseException | None,
         exc_tb: types.TracebackType | None,
     ) -> None: ...
-    def get_sheet_by_name(self, name: str) -> CalamineSheet:
+    def get_sheet_by_name(
+        self, name: str, *, load_merged_cells: bool = True
+    ) -> CalamineSheet:
         """Get worksheet by name.
 
         Args:
-            name(str): name of worksheet
+            name (str): name of worksheet.
+            load_merged_cells (bool): Set to False to skip merged cell ranges.
+                Omitting this argument emits a DeprecationWarning. The default
+                will change from True to False in a future release.
 
         Returns:
             CalamineSheet
@@ -434,11 +440,16 @@ class CalamineWorkbook:
             WorksheetNotFound: If worksheet not found in workbook.
         """
 
-    def get_sheet_by_index(self, index: int) -> CalamineSheet:
+    def get_sheet_by_index(
+        self, index: int, *, load_merged_cells: bool = True
+    ) -> CalamineSheet:
         """Get worksheet by index.
 
         Args:
-            index(int): index of worksheet
+            index (int): index of worksheet.
+            load_merged_cells (bool): Set to False to skip merged cell ranges.
+                Omitting this argument emits a DeprecationWarning. The default
+                will change from True to False in a future release.
 
         Returns:
             CalamineSheet
