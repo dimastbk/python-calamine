@@ -128,15 +128,22 @@ impl<'py> IntoPyObject<'py> for CellValue {
 }
 
 impl CellValue {
-    pub fn row<'py>(
+    pub fn row<'py, 'a>(
         py: Python<'py>,
-        row: &[Data],
+        row: impl ExactSizeIterator<Item = &'a Data>,
         preserve_errors: bool,
+        empty_as_none: bool,
     ) -> PyResult<Bound<'py, PyList>> {
         PyList::new(
             py,
-            row.iter()
-                .map(|cell| Self::from_cell(cell, preserve_errors)),
+            row.map(|cell| {
+                // Suppressed errors also become CellValue::Empty during conversion.
+                if empty_as_none && matches!(cell, Data::Empty) {
+                    None
+                } else {
+                    Some(Self::from_cell(cell, preserve_errors))
+                }
+            }),
         )
     }
 

@@ -187,12 +187,13 @@ impl CalamineSheet {
         self.range.end()
     }
 
-    #[pyo3(signature = (skip_empty_area=true, nrows=None, *, preserve_errors=false))]
+    #[pyo3(signature = (skip_empty_area=true, nrows=None, *, preserve_errors=false, empty_as_none=false))]
     fn to_python(
         slf: PyRef<'_, Self>,
         skip_empty_area: bool,
         nrows: Option<u32>,
         preserve_errors: bool,
+        empty_as_none: bool,
     ) -> PyResult<Bound<'_, PyList>> {
         let nrows = match nrows {
             Some(nrows) => nrows,
@@ -220,15 +221,20 @@ impl CalamineSheet {
         let py_list = PyList::empty(slf.py());
 
         for row in range.rows().take(nrows as usize) {
-            py_list.append(CellValue::row(slf.py(), row, preserve_errors)?)?;
+            py_list.append(CellValue::row(
+                slf.py(),
+                row.iter(),
+                preserve_errors,
+                empty_as_none,
+            )?)?;
         }
 
         Ok(py_list)
     }
 
-    #[pyo3(signature = (*, preserve_errors=false))]
-    fn iter_rows(&self, preserve_errors: bool) -> CalamineCellIterator {
-        CalamineCellIterator::from_range(Arc::clone(&self.range), preserve_errors)
+    #[pyo3(signature = (*, preserve_errors=false, empty_as_none=false))]
+    fn iter_rows(&self, preserve_errors: bool, empty_as_none: bool) -> CalamineCellIterator {
+        CalamineCellIterator::from_range(Arc::clone(&self.range), preserve_errors, empty_as_none)
     }
 
     #[getter]
@@ -243,22 +249,23 @@ impl CalamineSheet {
 pub struct CalamineCellIterator {
     position: u32,
     preserve_errors: bool,
+    empty_as_none: bool,
     start: (u32, u32),
-    empty_row: Vec<CellValue>,
     iter: Rows<'static, Data>,
     #[allow(dead_code)]
     range: Arc<Range<Data>>,
 }
 
 impl CalamineCellIterator {
-    fn from_range(range: Arc<Range<Data>>, preserve_errors: bool) -> CalamineCellIterator {
-        let empty_row = (0..range.width())
-            .map(|_| CellValue::String("".to_string()))
-            .collect();
+    fn from_range(
+        range: Arc<Range<Data>>,
+        preserve_errors: bool,
+        empty_as_none: bool,
+    ) -> CalamineCellIterator {
         CalamineCellIterator {
-            empty_row,
             position: 0,
             preserve_errors,
+            empty_as_none,
             start: range.start().unwrap_or_default(),
             iter: unsafe {
                 std::mem::transmute::<
@@ -286,10 +293,13 @@ impl CalamineCellIterator {
         if slf.position > slf.start.0 {
             slf.iter
                 .next()
-                .map(|row| CellValue::row(slf.py(), row, slf.preserve_errors))
+                .map(|row| {
+                    CellValue::row(slf.py(), row.iter(), slf.preserve_errors, slf.empty_as_none)
+                })
                 .transpose()
         } else {
-            Some(PyList::new(slf.py(), slf.empty_row.clone())).transpose()
+            let padding = std::iter::repeat_n(&Data::Empty, slf.range.width());
+            CellValue::row(slf.py(), padding, slf.preserve_errors, slf.empty_as_none).map(Some)
         }
     }
 }

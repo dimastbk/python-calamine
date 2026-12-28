@@ -53,6 +53,11 @@ _Cell = (
     | datetime.timedelta
 )
 
+_Rows = list[list[_Cell]]
+_RowsWithErrors = list[list[_Cell | CellError]]
+_RowsWithNone = list[list[_Cell | None]]
+_RowsWithBoth = list[list[_Cell | CellError | None]]
+
 @typing.final
 class SheetTypeEnum(enum.Enum):
     WorkSheet = ...
@@ -122,7 +127,8 @@ class CalamineSheet:
         nrows: int | None = None,
         *,
         preserve_errors: typing.Literal[False] = False,
-    ) -> list[list[_Cell]]:
+        empty_as_none: typing.Literal[False] = False,
+    ) -> _Rows:
         """Return rows, skipping leading empty rows and columns unless skip_empty_area=False."""
 
     @typing.overload
@@ -132,17 +138,71 @@ class CalamineSheet:
         nrows: int | None = None,
         *,
         preserve_errors: bool,
-    ) -> list[list[_Cell]] | list[list[_Cell | CellError]]: ...
+        empty_as_none: typing.Literal[False] = False,
+    ) -> _Rows | _RowsWithErrors: ...
+    @typing.overload
+    def to_python(
+        self,
+        skip_empty_area: bool = True,
+        nrows: int | None = None,
+        *,
+        preserve_errors: typing.Literal[False] = False,
+        empty_as_none: typing.Literal[True],
+    ) -> _RowsWithNone: ...
+    @typing.overload
+    def to_python(
+        self,
+        skip_empty_area: bool = True,
+        nrows: int | None = None,
+        *,
+        preserve_errors: typing.Literal[True],
+        empty_as_none: typing.Literal[True],
+    ) -> _RowsWithBoth: ...
+    @typing.overload
+    def to_python(
+        self,
+        skip_empty_area: bool = True,
+        nrows: int | None = None,
+        *,
+        preserve_errors: bool = False,
+        empty_as_none: bool,
+    ) -> _Rows | _RowsWithErrors | _RowsWithNone | _RowsWithBoth: ...
     @typing.overload
     def iter_rows(
-        self, *, preserve_errors: typing.Literal[False] = False
+        self,
+        *,
+        preserve_errors: typing.Literal[False] = False,
+        empty_as_none: typing.Literal[False] = False,
     ) -> typing.Iterator[list[_Cell]]:
         """Iterate over worksheet rows."""
 
     @typing.overload
     def iter_rows(
-        self, *, preserve_errors: bool
-    ) -> typing.Iterator[list[_Cell]] | typing.Iterator[list[_Cell | CellError]]: ...
+        self, *, preserve_errors: bool, empty_as_none: typing.Literal[False] = False
+    ) -> typing.Iterator[list[_Cell] | list[_Cell | CellError]]: ...
+    @typing.overload
+    def iter_rows(
+        self,
+        *,
+        preserve_errors: typing.Literal[False] = False,
+        empty_as_none: typing.Literal[True],
+    ) -> typing.Iterator[list[_Cell | None]]: ...
+    @typing.overload
+    def iter_rows(
+        self,
+        *,
+        preserve_errors: typing.Literal[True],
+        empty_as_none: typing.Literal[True],
+    ) -> typing.Iterator[list[_Cell | CellError | None]]: ...
+    @typing.overload
+    def iter_rows(
+        self, *, preserve_errors: bool = False, empty_as_none: bool
+    ) -> typing.Iterator[
+        list[_Cell]
+        | list[_Cell | CellError]
+        | list[_Cell | None]
+        | list[_Cell | CellError | None]
+    ]: ...
     @property
     def merged_cell_ranges(
         self,
@@ -191,14 +251,35 @@ class CalamineTable:
 
     @typing.overload
     def to_python(
-        self, *, preserve_errors: typing.Literal[False] = False
-    ) -> list[list[_Cell]]:
+        self,
+        *,
+        preserve_errors: typing.Literal[False] = False,
+        empty_as_none: typing.Literal[False] = False,
+    ) -> _Rows:
         """Return the table data as rows."""
 
     @typing.overload
     def to_python(
-        self, *, preserve_errors: bool
-    ) -> list[list[_Cell]] | list[list[_Cell | CellError]]: ...
+        self, *, preserve_errors: bool, empty_as_none: typing.Literal[False] = False
+    ) -> _Rows | _RowsWithErrors: ...
+    @typing.overload
+    def to_python(
+        self,
+        *,
+        preserve_errors: typing.Literal[False] = False,
+        empty_as_none: typing.Literal[True],
+    ) -> _RowsWithNone: ...
+    @typing.overload
+    def to_python(
+        self,
+        *,
+        preserve_errors: typing.Literal[True],
+        empty_as_none: typing.Literal[True],
+    ) -> _RowsWithBoth: ...
+    @typing.overload
+    def to_python(
+        self, *, preserve_errors: bool = False, empty_as_none: bool
+    ) -> _Rows | _RowsWithErrors | _RowsWithNone | _RowsWithBoth: ...
 
 @typing.final
 class WorkbookProperties:
