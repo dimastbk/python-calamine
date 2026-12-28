@@ -130,7 +130,6 @@ class CalamineSheet:
         empty_as_none: typing.Literal[False] = False,
     ) -> _Rows:
         """Return rows, skipping leading empty rows and columns unless skip_empty_area=False."""
-
     # The two single-flag bool overloads overlap only when both flags are False.
     # Each method's first overload handles that case.
     @typing.overload
