@@ -3,9 +3,9 @@ use pyo3::prelude::*;
 mod types;
 use crate::types::{
     CalamineError, CalamineSheet, CalamineTable, CalamineWorkbook, CellError, CellErrorType,
-    CellValue, Error, PasswordError, SheetMetadata, SheetTypeEnum, SheetVisibleEnum, TableNotFound,
-    TablesNotLoaded, TablesNotSupported, WorkbookClosed, WorkbookProperties, WorksheetNotFound,
-    XmlError, ZipError,
+    CellValue, Error, MergedCellsNotLoaded, MergedCellsNotSupported, PasswordError, SheetMetadata,
+    SheetTypeEnum, SheetVisibleEnum, TableNotFound, TablesNotLoaded, TablesNotSupported,
+    WorkbookClosed, WorkbookProperties, WorksheetNotFound, XmlError, ZipError,
 };
 
 #[pyfunction]
@@ -31,6 +31,14 @@ fn _python_calamine(py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CalamineTable>()?;
     m.add_class::<WorkbookProperties>()?;
     m.add("CalamineError", py.get_type::<CalamineError>())?;
+    m.add(
+        "MergedCellsNotLoaded",
+        py.get_type::<MergedCellsNotLoaded>(),
+    )?;
+    m.add(
+        "MergedCellsNotSupported",
+        py.get_type::<MergedCellsNotSupported>(),
+    )?;
     m.add("PasswordError", py.get_type::<PasswordError>())?;
     m.add("WorksheetNotFound", py.get_type::<WorksheetNotFound>())?;
     m.add("XmlError", py.get_type::<XmlError>())?;

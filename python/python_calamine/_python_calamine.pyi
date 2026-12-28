@@ -220,13 +220,15 @@ class CalamineSheet:
     @property
     def merged_cell_ranges(
         self,
-    ) -> list[tuple[tuple[int, int], tuple[int, int]]] | None:
+    ) -> list[tuple[tuple[int, int], tuple[int, int]]]:
         """Return a copy of merged cell ranges.
 
-        For XLSX, XLS and XLSB, each range contains the start and end
-        coordinates as zero-based (row, column) pairs. Returns None for
-        ODS or if load_merged_cells was False. Otherwise, a sheet with
-        no merged cells returns an empty list.
+        Each range contains the start and end coordinates as zero-based
+        (row, column) pairs. Returns an empty list if there are no merges.
+
+        Raises:
+            MergedCellsNotLoaded: If loading was disabled for XLSX, XLS or XLSB.
+            MergedCellsNotSupported: If the workbook is ODS.
         """
 
 @typing.final
@@ -438,6 +440,8 @@ class CalamineWorkbook:
         Raises:
             WorkbookClosed: If workbook already closed.
             WorksheetNotFound: If worksheet not found in workbook.
+            MergedCellsNotSupported: If load_merged_cells=True was explicitly
+                requested for an ODS workbook.
         """
 
     def get_sheet_by_index(
@@ -457,6 +461,8 @@ class CalamineWorkbook:
         Raises:
             WorkbookClosed: If workbook already closed.
             WorksheetNotFound: If worksheet not found in workbook.
+            MergedCellsNotSupported: If load_merged_cells=True was explicitly
+                requested for an ODS workbook.
         """
 
     def get_table_by_name(self, name: str) -> CalamineTable:
@@ -474,6 +480,8 @@ class CalamineWorkbook:
         """
 
 class CalamineError(Exception): ...
+class MergedCellsNotLoaded(CalamineError): ...
+class MergedCellsNotSupported(CalamineError): ...
 class PasswordError(CalamineError): ...
 class WorksheetNotFound(CalamineError): ...
 class XmlError(CalamineError): ...
@@ -500,6 +508,8 @@ __all__ = [
     "CalamineWorkbook",
     "CellError",
     "CellErrorType",
+    "MergedCellsNotLoaded",
+    "MergedCellsNotSupported",
     "PasswordError",
     "SheetMetadata",
     "SheetTypeEnum",

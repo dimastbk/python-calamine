@@ -10,6 +10,8 @@ from python_calamine import (
     CalamineWorkbook,
     CellError,
     CellErrorType,
+    MergedCellsNotLoaded,
+    MergedCellsNotSupported,
     PasswordError,
     WorkbookClosed,
     WorksheetNotFound,
@@ -64,7 +66,29 @@ def test_ods_read():
     assert [] == reader.get_sheet_by_index(1).to_python()
     assert [] == reader.get_sheet_by_index(1).to_python(skip_empty_area=False)
 
-    assert None is reader.get_sheet_by_name("Merged Cells").merged_cell_ranges
+
+@pytest.mark.parametrize(
+    "method, key", [("get_sheet_by_name", "Sheet1"), ("get_sheet_by_index", 0)]
+)
+def test_ods_merged_cells_not_supported(method, key, recwarn):
+    reader = CalamineWorkbook.from_path(PATH / "base.ods")
+    get_sheet = getattr(reader, method)
+    with pytest.warns(DeprecationWarning, match="load_merged_cells"):
+        default = get_sheet(key)
+    skipped = get_sheet(key, load_merged_cells=False)
+    assert skipped.to_python() == default.to_python()
+
+    with pytest.raises(MergedCellsNotSupported, match="ODS"):
+        get_sheet(key, load_merged_cells=True)
+    for sheet in (default, skipped):
+        with pytest.raises(MergedCellsNotSupported, match="ODS"):
+            sheet.merged_cell_ranges
+    assert not recwarn
+
+
+def test_merged_cell_errors():
+    assert issubclass(MergedCellsNotLoaded, CalamineError)
+    assert issubclass(MergedCellsNotSupported, CalamineError)
 
 
 def test_xls_read():
@@ -229,7 +253,9 @@ def test_load_merged_cells_deprecated_default(method, key, recwarn):
 
     explicit = get_sheet(key, load_merged_cells=True)
     assert sheet.merged_cell_ranges == explicit.merged_cell_ranges
-    assert get_sheet(key, load_merged_cells=False).merged_cell_ranges is None
+    skipped = get_sheet(key, load_merged_cells=False)
+    with pytest.raises(MergedCellsNotLoaded, match="load_merged_cells=True"):
+        skipped.merged_cell_ranges
     with pytest.raises(TypeError):
         get_sheet(key, load_merged_cells=None)
     assert not recwarn
@@ -241,8 +267,9 @@ def test_load_merged_cells(filename):
     index = reader.sheet_names.index("Merged Cells")
     by_name = reader.get_sheet_by_name("Merged Cells", load_merged_cells=False)
     by_index = reader.get_sheet_by_index(index, load_merged_cells=False)
-    assert by_name.merged_cell_ranges is None
-    assert by_index.merged_cell_ranges is None
+    for sheet in (by_name, by_index):
+        with pytest.raises(MergedCellsNotLoaded):
+            sheet.merged_cell_ranges
 
     sheet = reader.get_sheet_by_index(index, load_merged_cells=True)
     assert sheet.merged_cell_ranges == [((0, 0), (1, 0)), ((0, 1), (1, 1))]

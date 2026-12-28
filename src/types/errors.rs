@@ -5,12 +5,16 @@ use pyo3::{create_exception, PyErr};
 #[derive(Debug)]
 pub enum Error {
     Calamine(CalamineCrateError),
+    MergedCellsNotSupported,
+    MergedCellsNotLoaded,
     TablesNotSupported,
     TablesNotLoaded,
     WorkbookClosed,
 }
 
 create_exception!(python_calamine, CalamineError, PyException);
+create_exception!(python_calamine, MergedCellsNotSupported, CalamineError);
+create_exception!(python_calamine, MergedCellsNotLoaded, CalamineError);
 create_exception!(python_calamine, PasswordError, CalamineError);
 create_exception!(python_calamine, WorksheetNotFound, CalamineError);
 create_exception!(python_calamine, XmlError, CalamineError);
@@ -70,6 +74,12 @@ impl From<Error> for PyErr {
                 },
                 _ => CalamineError::new_err(calamine_error.to_string()),
             },
+            Error::MergedCellsNotSupported => MergedCellsNotSupported::new_err(
+                "Reading merged cell ranges is not supported for ODS workbooks.",
+            ),
+            Error::MergedCellsNotLoaded => MergedCellsNotLoaded::new_err(
+                "Merged cell ranges were not loaded. Get the sheet with load_merged_cells=True.",
+            ),
             Error::WorkbookClosed => WorkbookClosed::new_err("".to_string()),
             Error::TablesNotLoaded => TablesNotLoaded::new_err("".to_string()),
             Error::TablesNotSupported => TablesNotSupported::new_err("".to_string()),
