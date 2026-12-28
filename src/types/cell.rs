@@ -1,8 +1,7 @@
-use std::convert::From;
-
-use calamine::DataType;
+use calamine::{CellErrorType as ErrorType, Data, DataType};
 use chrono::Datelike;
 use pyo3::prelude::*;
+use pyo3::types::PyList;
 
 /// https://docs.python.org/3/library/datetime.html#constants
 /// The smallest year number allowed in a date or datetime object. MINYEAR is 1.
@@ -10,6 +9,80 @@ const MINYEAR: i32 = 1;
 
 /// The largest year number allowed in a date or datetime object. MAXYEAR is 9999.
 const MAXYEAR: i32 = 9999;
+
+#[pyclass(eq, frozen, from_py_object)]
+#[derive(Clone, Debug, PartialEq)]
+pub enum CellErrorType {
+    Div0,
+    NA,
+    Name,
+    Null,
+    Num,
+    Ref,
+    Value,
+    GettingData,
+    Spill,
+    Calc,
+    Blocked,
+    Unknown,
+    Field,
+    Connect,
+    Busy,
+    Python,
+    Other,
+}
+
+#[pyclass(eq, frozen, get_all, module = "python_calamine")]
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellError {
+    r#type: CellErrorType,
+    value: String,
+}
+
+#[pymethods]
+impl CellError {
+    #[new]
+    fn new(r#type: CellErrorType, value: String) -> Self {
+        Self { r#type, value }
+    }
+
+    fn __str__(&self) -> &str {
+        &self.value
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        let value = self.value.as_str().into_pyobject(py)?.repr()?;
+        Ok(format!(
+            "CellError(type=CellErrorType.{:?}, value={value})",
+            self.r#type
+        ))
+    }
+}
+
+impl From<&ErrorType> for CellError {
+    fn from(error: &ErrorType) -> Self {
+        let typ = match error {
+            ErrorType::Div0 => CellErrorType::Div0,
+            ErrorType::NA => CellErrorType::NA,
+            ErrorType::Name => CellErrorType::Name,
+            ErrorType::Null => CellErrorType::Null,
+            ErrorType::Num => CellErrorType::Num,
+            ErrorType::Ref => CellErrorType::Ref,
+            ErrorType::Value => CellErrorType::Value,
+            ErrorType::GettingData => CellErrorType::GettingData,
+            ErrorType::Spill => CellErrorType::Spill,
+            ErrorType::Calc => CellErrorType::Calc,
+            ErrorType::Blocked => CellErrorType::Blocked,
+            ErrorType::Unknown => CellErrorType::Unknown,
+            ErrorType::Field => CellErrorType::Field,
+            ErrorType::Connect => CellErrorType::Connect,
+            ErrorType::Busy => CellErrorType::Busy,
+            ErrorType::Python => CellErrorType::Python,
+            _ => CellErrorType::Other,
+        };
+        Self::new(typ, error.to_string())
+    }
+}
 
 #[derive(Debug, Clone)]
 pub enum CellValue {
@@ -21,6 +94,7 @@ pub enum CellValue {
     DateTime(chrono::NaiveDateTime),
     Timedelta(chrono::Duration),
     Bool(bool),
+    Error(CellError),
     Empty,
 }
 
@@ -37,7 +111,7 @@ impl<'py> IntoPyObject<'py> for CellValue {
     type Output = Bound<'py, Self::Target>;
     type Error = PyErr;
 
-    fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
+    fn into_pyobject(self, py: Python<'py>) -> PyResult<Self::Output> {
         match self {
             CellValue::Int(v) => Ok(v.into_pyobject(py)?.into_any()),
             CellValue::Float(v) => Ok(v.into_pyobject(py)?.into_any()),
@@ -47,16 +121,26 @@ impl<'py> IntoPyObject<'py> for CellValue {
             CellValue::Date(v) => Ok(v.into_pyobject(py)?.into_any()),
             CellValue::DateTime(v) => Ok(v.into_pyobject(py)?.into_any()),
             CellValue::Timedelta(v) => Ok(v.into_pyobject(py)?.into_any()),
+            CellValue::Error(v) => Ok(v.into_pyobject(py)?.into_any()),
             CellValue::Empty => Ok("".into_pyobject(py)?.into_any()),
         }
     }
 }
 
-impl<DT> From<&DT> for CellValue
-where
-    DT: DataType,
-{
-    fn from(value: &DT) -> Self {
+impl CellValue {
+    pub fn row<'py>(
+        py: Python<'py>,
+        row: &[Data],
+        preserve_errors: bool,
+    ) -> PyResult<Bound<'py, PyList>> {
+        PyList::new(
+            py,
+            row.iter()
+                .map(|cell| Self::from_cell(cell, preserve_errors)),
+        )
+    }
+
+    fn from_cell(value: &Data, preserve_errors: bool) -> Self {
         if value.is_int() {
             value
                 .get_int()
@@ -119,6 +203,12 @@ where
                 .get_bool()
                 .map(CellValue::Bool)
                 .unwrap_or(CellValue::Empty)
+        } else if let Data::Error(error) = value {
+            if preserve_errors {
+                Self::Error(error.into())
+            } else {
+                Self::Empty
+            }
         } else {
             CellValue::Empty
         }

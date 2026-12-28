@@ -13,6 +13,47 @@ class ReadBuffer(typing.Protocol):
     def read(self, __size: int = ...) -> bytes | None: ...
 
 @typing.final
+class CellErrorType:
+    Div0: typing.ClassVar[CellErrorType]
+    NA: typing.ClassVar[CellErrorType]
+    Name: typing.ClassVar[CellErrorType]
+    Null: typing.ClassVar[CellErrorType]
+    Num: typing.ClassVar[CellErrorType]
+    Ref: typing.ClassVar[CellErrorType]
+    Value: typing.ClassVar[CellErrorType]
+    GettingData: typing.ClassVar[CellErrorType]
+    Spill: typing.ClassVar[CellErrorType]
+    Calc: typing.ClassVar[CellErrorType]
+    Blocked: typing.ClassVar[CellErrorType]
+    Unknown: typing.ClassVar[CellErrorType]
+    Field: typing.ClassVar[CellErrorType]
+    Connect: typing.ClassVar[CellErrorType]
+    Busy: typing.ClassVar[CellErrorType]
+    Python: typing.ClassVar[CellErrorType]
+    Other: typing.ClassVar[CellErrorType]
+
+@typing.final
+class CellError:
+    """A spreadsheet error returned when preserve_errors=True."""
+
+    def __new__(cls, type: CellErrorType, value: str) -> CellError: ...
+    @property
+    def type(self) -> CellErrorType: ...
+    @property
+    def value(self) -> str: ...
+
+_Cell = (
+    int
+    | float
+    | str
+    | bool
+    | datetime.time
+    | datetime.date
+    | datetime.datetime
+    | datetime.timedelta
+)
+
+@typing.final
 class SheetTypeEnum(enum.Enum):
     WorkSheet = ...
     DialogSheet = ...
@@ -74,44 +115,34 @@ class CalamineSheet:
     def end(self) -> tuple[int, int] | None:
         """Get bottom right cell position of a sheet data."""
 
+    @typing.overload
     def to_python(
-        self, skip_empty_area: bool = True, nrows: int | None = None
-    ) -> list[
-        list[
-            int
-            | float
-            | str
-            | bool
-            | datetime.time
-            | datetime.date
-            | datetime.datetime
-            | datetime.timedelta
-        ]
-    ]:
-        """Returning data from sheet as list of lists.
-
-        Args:
-            skip_empty_area (bool):
-                By default, calamine skips empty rows/cols before data.
-                For suppress this behaviour, set `skip_empty_area` to `False`.
-        """
-
-    def iter_rows(
         self,
-    ) -> typing.Iterator[
-        list[
-            int
-            | float
-            | str
-            | bool
-            | datetime.time
-            | datetime.date
-            | datetime.datetime
-            | datetime.timedelta
-        ]
-    ]:
-        """Returning data from sheet as iterator of lists."""
+        skip_empty_area: bool = True,
+        nrows: int | None = None,
+        *,
+        preserve_errors: typing.Literal[False] = False,
+    ) -> list[list[_Cell]]:
+        """Return rows, skipping leading empty rows and columns unless skip_empty_area=False."""
 
+    @typing.overload
+    def to_python(
+        self,
+        skip_empty_area: bool = True,
+        nrows: int | None = None,
+        *,
+        preserve_errors: bool,
+    ) -> list[list[_Cell]] | list[list[_Cell | CellError]]: ...
+    @typing.overload
+    def iter_rows(
+        self, *, preserve_errors: typing.Literal[False] = False
+    ) -> typing.Iterator[list[_Cell]]:
+        """Iterate over worksheet rows."""
+
+    @typing.overload
+    def iter_rows(
+        self, *, preserve_errors: bool
+    ) -> typing.Iterator[list[_Cell]] | typing.Iterator[list[_Cell | CellError]]: ...
     @property
     def merged_cell_ranges(
         self,
@@ -158,21 +189,16 @@ class CalamineTable:
     def end(self) -> tuple[int, int] | None:
         """Get bottom right cell position of a table data."""
 
+    @typing.overload
     def to_python(
-        self,
-    ) -> list[
-        list[
-            int
-            | float
-            | str
-            | bool
-            | datetime.time
-            | datetime.date
-            | datetime.datetime
-            | datetime.timedelta
-        ]
-    ]:
-        """Returning data from table as list of lists."""
+        self, *, preserve_errors: typing.Literal[False] = False
+    ) -> list[list[_Cell]]:
+        """Return the table data as rows."""
+
+    @typing.overload
+    def to_python(
+        self, *, preserve_errors: bool
+    ) -> list[list[_Cell]] | list[list[_Cell | CellError]]: ...
 
 @typing.final
 class WorkbookProperties:
@@ -363,6 +389,8 @@ __all__ = [
     "CalamineSheet",
     "CalamineTable",
     "CalamineWorkbook",
+    "CellError",
+    "CellErrorType",
     "PasswordError",
     "SheetMetadata",
     "SheetTypeEnum",

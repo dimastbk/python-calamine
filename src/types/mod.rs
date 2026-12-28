@@ -4,7 +4,7 @@ mod sheet;
 mod table;
 mod workbook;
 mod workbook_properties;
-pub use cell::CellValue;
+pub use cell::{CellError, CellErrorType, CellValue};
 pub use errors::{
     CalamineError, Error, PasswordError, TableNotFound, TablesNotLoaded, TablesNotSupported,
     WorkbookClosed, WorksheetNotFound, XmlError, ZipError,

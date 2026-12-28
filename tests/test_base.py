@@ -2,10 +2,13 @@ import os
 from datetime import date, datetime, time, timedelta
 from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from python_calamine import (
     CalamineWorkbook,
+    CellError,
+    CellErrorType,
     PasswordError,
     WorkbookClosed,
     WorksheetNotFound,
@@ -432,3 +435,86 @@ def test_datetime_overflow():
 
     # 2994626.0 = 10099-01-01
     assert reader.get_sheet_by_index(0).to_python() == [["date"], [2994626.0]]
+
+
+def test_xlsx_cell_errors():
+    reader = CalamineWorkbook.from_path(PATH / "errors.xlsx")
+    sheet = reader.get_sheet_by_name("Feuil1")
+    expected = [
+        [CellError(type=CellErrorType.Div0, value="#DIV/0!")],
+        [CellError(CellErrorType.Name, "#NAME?")],
+        [CellError(CellErrorType.Value, "#VALUE!")],
+        [CellError(CellErrorType.Null, "#NULL!")],
+        [CellError(CellErrorType.Ref, "#REF!")],
+        [CellError(CellErrorType.Num, "#NUM!")],
+        [CellError(CellErrorType.NA, "#N/A")],
+    ]
+    assert sheet.to_python() == list(sheet.iter_rows()) == [[""]] * len(expected)
+    assert sheet.to_python(preserve_errors=True) == expected
+    assert list(sheet.iter_rows(preserve_errors=True)) == expected
+
+
+def test_xlsx_new_cell_errors():
+    reader = CalamineWorkbook.from_path(PATH / "new_error_values.xlsx")
+    sheet = reader.get_sheet_by_name("Cached")
+    assert sheet.to_python()[1] == ["#SPILL!", ""]
+    assert sheet.to_python(preserve_errors=True)[1:] == [
+        ["#SPILL!", CellError(CellErrorType.Spill, "#SPILL!")],
+        ["#CALC!", CellError(CellErrorType.Calc, "#CALC!")],
+        ["#FIELD!", CellError(CellErrorType.Field, "#FIELD!")],
+        ["#BLOCKED!", CellError(CellErrorType.Blocked, "#BLOCKED!")],
+        ["#CONNECT!", CellError(CellErrorType.Connect, "#CONNECT!")],
+        ["#BUSY!", CellError(CellErrorType.Busy, "#BUSY!")],
+        ["#UNKNOWN!", CellError(CellErrorType.Unknown, "#UNKNOWN!")],
+        ["#PYTHON!", CellError(CellErrorType.Python, "#PYTHON!")],
+        ["#GETTING_DATA", CellError(CellErrorType.GettingData, "#DATA!")],
+    ]
+
+    sheet = reader.get_sheet_by_name("Excel")
+    assert sheet.to_python(preserve_errors=True)[2] == [
+        "#CALC!",
+        CellError(CellErrorType.Value, "#VALUE!"),
+        "",
+    ]
+
+
+def test_xlsb_formula_errors():
+    reader = CalamineWorkbook.from_path(PATH / "formula_error_values.xlsb")
+    sheet = reader.get_sheet_by_index(0)
+    assert sheet.to_python()[0] == ["=NA()", ""]
+    assert next(sheet.iter_rows(preserve_errors=True)) == [
+        "=NA()",
+        CellError(CellErrorType.NA, "#N/A"),
+    ]
+
+
+def test_ods_cell_errors():
+    reader = CalamineWorkbook.from_path(PATH / "ods_error_values_de.ods")
+    sheet = reader.get_sheet_by_index(0)
+    assert sheet.to_python() == list(sheet.iter_rows()) == [[""]] * 7
+    rows = sheet.to_python(preserve_errors=True)
+    assert rows == list(sheet.iter_rows(preserve_errors=True))
+    assert rows[0] == [CellError(CellErrorType.Div0, "#DIV/0!")]
+    error = rows[1][0]
+    assert error.type == CellErrorType.Other
+    assert str(error) == error.value == "#NV"
+    assert rows[3] == [CellError(CellErrorType.Other, "Fehler:509")]
+
+
+def test_xlsx_table_cell_error():
+    buffer = BytesIO()
+    with ZipFile(PATH / "table-multiple.xlsx") as src, ZipFile(buffer, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "xl/worksheets/sheet1.xml":
+                data = data.replace(
+                    b'<c r="C2"><v>50</v>', b'<c r="C2" t="e"><v>#DIV/0!</v>'
+                )
+            dst.writestr(name, data)
+    buffer.seek(0)
+    reader = CalamineWorkbook.from_filelike(buffer, load_tables=True)
+    table = reader.get_table_by_name("Inventory")
+    assert table.to_python()[0][2] == ""
+    assert table.to_python(preserve_errors=True)[0][2] == CellError(
+        CellErrorType.Div0, "#DIV/0!"
+    )

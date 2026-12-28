@@ -187,11 +187,12 @@ impl CalamineSheet {
         self.range.end()
     }
 
-    #[pyo3(signature = (skip_empty_area=true, nrows=None))]
+    #[pyo3(signature = (skip_empty_area=true, nrows=None, *, preserve_errors=false))]
     fn to_python(
         slf: PyRef<'_, Self>,
         skip_empty_area: bool,
         nrows: Option<u32>,
+        preserve_errors: bool,
     ) -> PyResult<Bound<'_, PyList>> {
         let nrows = match nrows {
             Some(nrows) => nrows,
@@ -219,16 +220,15 @@ impl CalamineSheet {
         let py_list = PyList::empty(slf.py());
 
         for row in range.rows().take(nrows as usize) {
-            let py_row = PyList::new(slf.py(), row.iter().map(<&Data as Into<CellValue>>::into))?;
-
-            py_list.append(py_row)?;
+            py_list.append(CellValue::row(slf.py(), row, preserve_errors)?)?;
         }
 
         Ok(py_list)
     }
 
-    fn iter_rows(&self) -> CalamineCellIterator {
-        CalamineCellIterator::from_range(Arc::clone(&self.range))
+    #[pyo3(signature = (*, preserve_errors=false))]
+    fn iter_rows(&self, preserve_errors: bool) -> CalamineCellIterator {
+        CalamineCellIterator::from_range(Arc::clone(&self.range), preserve_errors)
     }
 
     #[getter]
@@ -242,6 +242,7 @@ impl CalamineSheet {
 #[pyclass]
 pub struct CalamineCellIterator {
     position: u32,
+    preserve_errors: bool,
     start: (u32, u32),
     empty_row: Vec<CellValue>,
     iter: Rows<'static, Data>,
@@ -250,13 +251,14 @@ pub struct CalamineCellIterator {
 }
 
 impl CalamineCellIterator {
-    fn from_range(range: Arc<Range<Data>>) -> CalamineCellIterator {
+    fn from_range(range: Arc<Range<Data>>, preserve_errors: bool) -> CalamineCellIterator {
         let empty_row = (0..range.width())
             .map(|_| CellValue::String("".to_string()))
             .collect();
         CalamineCellIterator {
             empty_row,
             position: 0,
+            preserve_errors,
             start: range.start().unwrap_or_default(),
             iter: unsafe {
                 std::mem::transmute::<
@@ -284,7 +286,7 @@ impl CalamineCellIterator {
         if slf.position > slf.start.0 {
             slf.iter
                 .next()
-                .map(|row| PyList::new(slf.py(), row.iter().map(<&Data as Into<CellValue>>::into)))
+                .map(|row| CellValue::row(slf.py(), row, slf.preserve_errors))
                 .transpose()
         } else {
             Some(PyList::new(slf.py(), slf.empty_row.clone())).transpose()
