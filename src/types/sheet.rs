@@ -6,7 +6,7 @@ use pyo3::class::basic::CompareOp;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
-use crate::CellValue;
+use crate::{CellValue, Error};
 
 #[pyclass(eq, eq_int, from_py_object)]
 #[derive(Clone, Debug, PartialEq)]
@@ -129,24 +129,26 @@ impl SheetMetadata {
     }
 }
 
+pub(super) enum MergedCells {
+    NotSupported,
+    NotLoaded,
+    Loaded(Vec<Dimensions>),
+}
+
 #[pyclass]
 pub struct CalamineSheet {
     #[pyo3(get)]
     name: String,
     range: Arc<Range<Data>>,
-    merged_cell_ranges: Option<Vec<Dimensions>>,
+    merged_cells: MergedCells,
 }
 
 impl CalamineSheet {
-    pub fn new(
-        name: String,
-        range: Range<Data>,
-        merged_cell_ranges: Option<Vec<Dimensions>>,
-    ) -> Self {
+    pub(super) fn new(name: String, range: Range<Data>, merged_cells: MergedCells) -> Self {
         CalamineSheet {
             name,
             range: Arc::new(range),
-            merged_cell_ranges,
+            merged_cells,
         }
     }
 }
@@ -238,10 +240,12 @@ impl CalamineSheet {
     }
 
     #[getter]
-    fn merged_cell_ranges(slf: PyRef<'_, Self>) -> Option<Vec<MergedCellRange>> {
-        slf.merged_cell_ranges
-            .as_ref()
-            .map(|r| r.iter().map(|d| (d.start, d.end)).collect())
+    fn merged_cell_ranges(&self) -> PyResult<Vec<MergedCellRange>> {
+        match &self.merged_cells {
+            MergedCells::NotSupported => Err(Error::MergedCellsNotSupported.into()),
+            MergedCells::NotLoaded => Err(Error::MergedCellsNotLoaded.into()),
+            MergedCells::Loaded(ranges) => Ok(ranges.iter().map(|d| (d.start, d.end)).collect()),
+        }
     }
 }
 

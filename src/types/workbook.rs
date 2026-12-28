@@ -10,6 +10,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyType;
 use pyo3_file::PyFileLikeObject;
 
+use super::sheet::MergedCells;
 use crate::{
     CalamineSheet, CalamineTable, Error, SheetMetadata, WorkbookProperties, WorksheetNotFound,
 };
@@ -87,26 +88,36 @@ impl SheetsEnum {
     fn worksheet_merge_cells(
         &mut self,
         name: &str,
-    ) -> Result<Option<Vec<calamine::Dimensions>>, Error> {
+        load: Option<bool>,
+    ) -> Result<MergedCells, Error> {
         fn read_merged_cells<RS: Read + Seek>(
             sheets: &mut Sheets<RS>,
             name: &str,
-        ) -> Result<Option<Vec<calamine::Dimensions>>, CalamineCrateError> {
-            let ranges = match sheets {
-                Sheets::Xls(xls) => xls.merge_cells_by_sheet_name(name)?,
-                Sheets::Xlsx(xlsx) => xlsx.merge_cells_by_sheet_name(name)?,
-                Sheets::Xlsb(xlsb) => xlsb.merge_cells_by_sheet_name(name)?,
-                Sheets::Ods(_) => return Ok(None),
-            };
-            Ok(Some(ranges))
+            load: Option<bool>,
+        ) -> Result<MergedCells, Error> {
+            match sheets {
+                Sheets::Ods(_) if load == Some(true) => return Err(Error::MergedCellsNotSupported),
+                Sheets::Ods(_) => return Ok(MergedCells::NotSupported),
+                _ if load == Some(false) => return Ok(MergedCells::NotLoaded),
+                Sheets::Xls(xls) => xls
+                    .merge_cells_by_sheet_name(name)
+                    .map_err(CalamineCrateError::Xls),
+                Sheets::Xlsx(xlsx) => xlsx
+                    .merge_cells_by_sheet_name(name)
+                    .map_err(CalamineCrateError::Xlsx),
+                Sheets::Xlsb(xlsb) => xlsb
+                    .merge_cells_by_sheet_name(name)
+                    .map_err(CalamineCrateError::Xlsb),
+            }
+            .map(MergedCells::Loaded)
+            .map_err(Error::Calamine)
         }
 
         match self {
-            SheetsEnum::File(f) => read_merged_cells(f, name),
-            SheetsEnum::FileLike(f) => read_merged_cells(f, name),
-            SheetsEnum::None => return Err(Error::WorkbookClosed),
+            SheetsEnum::File(f) => read_merged_cells(f, name, load),
+            SheetsEnum::FileLike(f) => read_merged_cells(f, name, load),
+            SheetsEnum::None => Err(Error::WorkbookClosed),
         }
-        .map_err(Error::Calamine)
     }
 
     fn load_tables(&mut self) -> Result<(), Error> {
@@ -190,18 +201,17 @@ fn explicit_bool(value: &Bound<'_, PyAny>) -> PyResult<Option<bool>> {
     value.extract().map(Some)
 }
 
-fn resolve_load_merged_cells(py: Python<'_>, value: Option<bool>) -> PyResult<bool> {
-    if let Some(value) = value {
-        return Ok(value);
+fn warn_implicit_load_merged_cells(py: Python<'_>, value: Option<bool>) -> PyResult<()> {
+    if value.is_some() {
+        return Ok(());
     }
     PyErr::warn(
         py,
         &py.get_type::<PyDeprecationWarning>(),
         c"The default load_merged_cells=True is deprecated and will change to False in a future release. \
-          Pass load_merged_cells=True to keep loading merged cell ranges or load_merged_cells=False to skip them.",
+          Pass load_merged_cells=True for XLSX, XLS or XLSB to load merged cell ranges or load_merged_cells=False to skip them.",
         1,
-    )?;
-    Ok(true)
+    )
 }
 
 #[pyclass]
@@ -274,7 +284,7 @@ impl CalamineWorkbook {
         name: &str,
         #[pyo3(from_py_with = explicit_bool)] load_merged_cells: Option<bool>,
     ) -> PyResult<CalamineSheet> {
-        let load_merged_cells = resolve_load_merged_cells(py, load_merged_cells)?;
+        warn_implicit_load_merged_cells(py, load_merged_cells)?;
         py.detach(|| self.get_sheet_by_name(name, load_merged_cells))
     }
 
@@ -289,7 +299,7 @@ impl CalamineWorkbook {
         index: usize,
         #[pyo3(from_py_with = explicit_bool)] load_merged_cells: Option<bool>,
     ) -> PyResult<CalamineSheet> {
-        let load_merged_cells = resolve_load_merged_cells(py, load_merged_cells)?;
+        warn_implicit_load_merged_cells(py, load_merged_cells)?;
         py.detach(|| self.get_sheet_by_index(index, load_merged_cells))
     }
 
@@ -395,25 +405,17 @@ impl CalamineWorkbook {
     fn get_sheet_by_name(
         &mut self,
         name: &str,
-        load_merged_cells: bool,
+        load_merged_cells: Option<bool>,
     ) -> PyResult<CalamineSheet> {
         let range = self.sheets.worksheet_range(name)?;
-        let merge_cells_range = if load_merged_cells {
-            self.sheets.worksheet_merge_cells(name)?
-        } else {
-            None
-        };
-        Ok(CalamineSheet::new(
-            name.to_owned(),
-            range,
-            merge_cells_range,
-        ))
+        let merged_cells = self.sheets.worksheet_merge_cells(name, load_merged_cells)?;
+        Ok(CalamineSheet::new(name.to_owned(), range, merged_cells))
     }
 
     fn get_sheet_by_index(
         &mut self,
         index: usize,
-        load_merged_cells: bool,
+        load_merged_cells: Option<bool>,
     ) -> PyResult<CalamineSheet> {
         let name = self
             .sheet_names

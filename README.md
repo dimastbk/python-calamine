@@ -43,14 +43,25 @@ The default for `load_merged_cells` will change from `True` to `False` in a
 future release. Omitting it from `get_sheet_by_name()` or `get_sheet_by_index()`
 now emits a `DeprecationWarning`.
 
-Pass `load_merged_cells=True` to keep loading merged cell ranges for XLSX,
-XLS and XLSB sheets. If you only need cell values, pass
-`load_merged_cells=False`. This skips an extra worksheet scan for XLSX and
-XLSB files and makes `sheet.merged_cell_ranges` return `None`.
+Pass `load_merged_cells=True` to load merged cell ranges for XLSX, XLS and
+XLSB sheets. The property returns a list of ranges, or an empty list if the
+sheet has no merged cells.
 
 ```python
 sheet = workbook.get_sheet_by_name("Sheet1", load_merged_cells=True)
+ranges = sheet.merged_cell_ranges
 ```
+
+If you only need cell values, pass `load_merged_cells=False` to skip the
+extra worksheet scan for XLSX and XLSB files. Accessing
+`sheet.merged_cell_ranges` after skipping the lookup on an Excel sheet
+raises `MergedCellsNotLoaded`.
+
+For ODS files, explicitly passing `load_merged_cells=True` raises
+`MergedCellsNotSupported`. You can still read rows with
+`load_merged_cells=False` or by omitting the flag. Accessing
+`sheet.merged_cell_ranges` on an ODS sheet raises `MergedCellsNotSupported`
+in either case. Both exceptions inherit from `CalamineError`.
 
 By default, Calamine skips empty rows and columns before the data. Set `skip_empty_area` to `False` to keep them. In this example, the data starts in A2, so the result includes an empty first row.
 ```python
