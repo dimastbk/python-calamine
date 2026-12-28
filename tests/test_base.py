@@ -6,6 +6,7 @@ from zipfile import ZipFile
 
 import pytest
 from python_calamine import (
+    CalamineError,
     CalamineWorkbook,
     CellError,
     CellErrorType,
@@ -212,6 +213,63 @@ def test_xlsx_read():
     assert [((0, 0), (1, 0)), ((0, 1), (1, 1))] == reader.get_sheet_by_name(
         "Merged Cells"
     ).merged_cell_ranges
+
+
+@pytest.mark.parametrize(
+    "method, key", [("get_sheet_by_name", "Merged Cells"), ("get_sheet_by_index", 3)]
+)
+def test_load_merged_cells_deprecated_default(method, key, recwarn):
+    reader = CalamineWorkbook.from_path(PATH / "base.xlsx")
+    get_sheet = getattr(reader, method)
+    sheet = get_sheet(key)
+    warning = recwarn.pop(DeprecationWarning)
+    assert "load_merged_cells=True" in str(warning.message)
+    assert "False" in str(warning.message)
+    assert warning.filename == __file__
+
+    explicit = get_sheet(key, load_merged_cells=True)
+    assert sheet.merged_cell_ranges == explicit.merged_cell_ranges
+    assert get_sheet(key, load_merged_cells=False).merged_cell_ranges is None
+    with pytest.raises(TypeError):
+        get_sheet(key, load_merged_cells=None)
+    assert not recwarn
+
+
+@pytest.mark.parametrize("filename", ["base.xlsx", "base.xls", "base.xlsb"])
+def test_load_merged_cells(filename):
+    reader = CalamineWorkbook.from_path(PATH / filename)
+    index = reader.sheet_names.index("Merged Cells")
+    by_name = reader.get_sheet_by_name("Merged Cells", load_merged_cells=False)
+    by_index = reader.get_sheet_by_index(index, load_merged_cells=False)
+    assert by_name.merged_cell_ranges is None
+    assert by_index.merged_cell_ranges is None
+
+    sheet = reader.get_sheet_by_index(index, load_merged_cells=True)
+    assert sheet.merged_cell_ranges == [((0, 0), (1, 0)), ((0, 1), (1, 1))]
+    empty = reader.get_sheet_by_name("Sheet1", load_merged_cells=True)
+    assert empty.merged_cell_ranges == []
+
+
+def test_xlsx_skip_invalid_merged_cells():
+    buffer = BytesIO()
+    with ZipFile(PATH / "base.xlsx") as src, ZipFile(buffer, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "xl/worksheets/sheet1.xml":
+                data = data.replace(
+                    b"</sheetData>",
+                    b'</sheetData><mergeCells><mergeCell ref="A1:A2:A3"/></mergeCells>',
+                )
+            dst.writestr(name, data)
+    buffer.seek(0)
+    reader = CalamineWorkbook.from_filelike(buffer)
+    with pytest.raises(CalamineError):
+        reader.get_sheet_by_name("Sheet1", load_merged_cells=True)
+
+    sheet = reader.get_sheet_by_name("Sheet1", load_merged_cells=False)
+    original = CalamineWorkbook.from_path(PATH / "base.xlsx")
+    expected = original.get_sheet_by_index(0, load_merged_cells=True)
+    assert sheet.to_python() == expected.to_python()
 
 
 def test_xlsx_iter_rows():

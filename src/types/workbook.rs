@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use calamine::{
     open_workbook_auto, open_workbook_auto_from_rs, Error as CalamineCrateError, Reader, Sheets,
 };
-use pyo3::exceptions::PyTypeError;
+use pyo3::exceptions::{PyDeprecationWarning, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::PyType;
 use pyo3_file::PyFileLikeObject;
@@ -185,6 +185,25 @@ impl SheetsEnum {
     }
 }
 
+// Reserve None for an omitted argument. An explicit Python None is not a bool.
+fn explicit_bool(value: &Bound<'_, PyAny>) -> PyResult<Option<bool>> {
+    value.extract().map(Some)
+}
+
+fn resolve_load_merged_cells(py: Python<'_>, value: Option<bool>) -> PyResult<bool> {
+    if let Some(value) = value {
+        return Ok(value);
+    }
+    PyErr::warn(
+        py,
+        &py.get_type::<PyDeprecationWarning>(),
+        c"The default load_merged_cells=True is deprecated and will change to False in a future release. \
+          Pass load_merged_cells=True to keep loading merged cell ranges or load_merged_cells=False to skip them.",
+        1,
+    )?;
+    Ok(true)
+}
+
 #[pyclass]
 pub struct CalamineWorkbook {
     #[pyo3(get)]
@@ -244,14 +263,34 @@ impl CalamineWorkbook {
         Err(PyTypeError::new_err(""))
     }
 
-    #[pyo3(name = "get_sheet_by_name")]
-    fn py_get_sheet_by_name(&mut self, py: Python<'_>, name: &str) -> PyResult<CalamineSheet> {
-        py.detach(|| self.get_sheet_by_name(name))
+    #[pyo3(
+        name = "get_sheet_by_name",
+        signature = (name, *, load_merged_cells=None),
+        text_signature = "($self, name, *, load_merged_cells=True)"
+    )]
+    fn py_get_sheet_by_name(
+        &mut self,
+        py: Python<'_>,
+        name: &str,
+        #[pyo3(from_py_with = explicit_bool)] load_merged_cells: Option<bool>,
+    ) -> PyResult<CalamineSheet> {
+        let load_merged_cells = resolve_load_merged_cells(py, load_merged_cells)?;
+        py.detach(|| self.get_sheet_by_name(name, load_merged_cells))
     }
 
-    #[pyo3(name = "get_sheet_by_index")]
-    fn py_get_sheet_by_index(&mut self, py: Python<'_>, index: usize) -> PyResult<CalamineSheet> {
-        py.detach(|| self.get_sheet_by_index(index))
+    #[pyo3(
+        name = "get_sheet_by_index",
+        signature = (index, *, load_merged_cells=None),
+        text_signature = "($self, index, *, load_merged_cells=True)"
+    )]
+    fn py_get_sheet_by_index(
+        &mut self,
+        py: Python<'_>,
+        index: usize,
+        #[pyo3(from_py_with = explicit_bool)] load_merged_cells: Option<bool>,
+    ) -> PyResult<CalamineSheet> {
+        let load_merged_cells = resolve_load_merged_cells(py, load_merged_cells)?;
+        py.detach(|| self.get_sheet_by_index(index, load_merged_cells))
     }
 
     #[getter]
@@ -353,9 +392,17 @@ impl CalamineWorkbook {
         })
     }
 
-    fn get_sheet_by_name(&mut self, name: &str) -> PyResult<CalamineSheet> {
+    fn get_sheet_by_name(
+        &mut self,
+        name: &str,
+        load_merged_cells: bool,
+    ) -> PyResult<CalamineSheet> {
         let range = self.sheets.worksheet_range(name)?;
-        let merge_cells_range = self.sheets.worksheet_merge_cells(name)?;
+        let merge_cells_range = if load_merged_cells {
+            self.sheets.worksheet_merge_cells(name)?
+        } else {
+            None
+        };
         Ok(CalamineSheet::new(
             name.to_owned(),
             range,
@@ -363,13 +410,17 @@ impl CalamineWorkbook {
         ))
     }
 
-    fn get_sheet_by_index(&mut self, index: usize) -> PyResult<CalamineSheet> {
+    fn get_sheet_by_index(
+        &mut self,
+        index: usize,
+        load_merged_cells: bool,
+    ) -> PyResult<CalamineSheet> {
         let name = self
             .sheet_names
             .get(index)
             .ok_or_else(|| WorksheetNotFound::new_err(format!("Worksheet '{index}' not found")))?
             .to_string();
-        self.get_sheet_by_name(&name)
+        self.get_sheet_by_name(&name, load_merged_cells)
     }
 
     fn get_table_by_name(&mut self, name: &str) -> PyResult<CalamineTable> {

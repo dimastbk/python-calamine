@@ -29,7 +29,7 @@ workbook = CalamineWorkbook.from_path("file.xlsx")
 workbook.sheet_names
 # ["Sheet1", "Sheet2"]
 
-workbook.get_sheet_by_name("Sheet1").to_python()
+workbook.get_sheet_by_name("Sheet1", load_merged_cells=False).to_python()
 # [
 # ["1",  "2",  "3",  "4",  "5",  "6",  "7"],
 # ["1",  "2",  "3",  "4",  "5",  "6",  "7"],
@@ -37,12 +37,28 @@ workbook.get_sheet_by_name("Sheet1").to_python()
 # ]
 ```
 
+**Deprecation notice**
+
+The default for `load_merged_cells` will change from `True` to `False` in a
+future release. Omitting it from `get_sheet_by_name()` or `get_sheet_by_index()`
+now emits a `DeprecationWarning`.
+
+Pass `load_merged_cells=True` to keep loading merged cell ranges for XLSX,
+XLS and XLSB sheets. If you only need cell values, pass
+`load_merged_cells=False`. This skips an extra worksheet scan for XLSX and
+XLSB files and makes `sheet.merged_cell_ranges` return `None`.
+
+```python
+sheet = workbook.get_sheet_by_name("Sheet1", load_merged_cells=True)
+```
+
 By default, Calamine skips empty rows and columns before the data. Set `skip_empty_area` to `False` to keep them. In this example, the data starts in A2, so the result includes an empty first row.
 ```python
 from python_calamine import CalamineWorkbook
 
 workbook = CalamineWorkbook.from_path("file.xlsx")
-workbook.get_sheet_by_name("Sheet1").to_python(skip_empty_area=False)
+sheet = workbook.get_sheet_by_name("Sheet1", load_merged_cells=False)
+sheet.to_python(skip_empty_area=False)
 # [
 # ["",  "",  "",  "",  "",  "",  ""],
 # ["1",  "2",  "3",  "4",  "5",  "6",  "7"],
@@ -65,7 +81,7 @@ For example, if A1 contains a formula with a cached empty string and A2 is blank
 you can distinguish them in one read.
 
 ```python
-sheet = workbook.get_sheet_by_index(0)
+sheet = workbook.get_sheet_by_index(0, load_merged_cells=False)
 sheet.to_python(empty_as_none=True)
 # [["", "x"], [None, "x"]]
 ```
