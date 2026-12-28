@@ -437,49 +437,68 @@ def test_datetime_overflow():
     assert reader.get_sheet_by_index(0).to_python() == [["date"], [2994626.0]]
 
 
-def test_ods_cell_errors():
-    cells = "".join(
-        '<table:table-cell office:value-type="string" calcext:value-type="error" '
-        f'office:string-value=""><text:p>{value}</text:p></table:table-cell>'
-        for value in ("#REF!", "#ССЫЛКА!", "Err:509", "#UNKNOWN!")
-    )
-    content = f"""<office:spreadsheet>
-        <table:table table:name="Errors"><table:table-row>
-        {cells}
-        <table:table-cell/>
-        <table:table-cell office:value-type="string"><text:p>#ССЫЛКА!</text:p></table:table-cell>
-        </table:table-row></table:table>
-        </office:spreadsheet>""".encode()
-    buffer = BytesIO()
-    with ZipFile(PATH / "base.ods") as src, ZipFile(buffer, "w") as dst:
-        for name in src.namelist():
-            data = src.read(name)
-            if name == "content.xml":
-                start = data.index(b"<office:spreadsheet")
-                end = data.index(b"</office:spreadsheet>") + len(
-                    b"</office:spreadsheet>"
-                )
-                data = data[:start] + content + data[end:]
-            dst.writestr(name, data)
-    buffer.seek(0)
-    sheet = CalamineWorkbook.from_filelike(buffer).get_sheet_by_index(0)
-    assert sheet.to_python() == list(sheet.iter_rows()) == [[""] * 5 + ["#ССЫЛКА!"]]
+def test_xlsx_cell_errors():
+    reader = CalamineWorkbook.from_path(PATH / "errors.xlsx")
+    sheet = reader.get_sheet_by_name("Feuil1")
     expected = [
-        [
-            CellError(type=CellErrorType.Ref, value="#REF!"),
-            CellError(CellErrorType.Other, "#ССЫЛКА!"),
-            CellError(CellErrorType.Other, "Err:509"),
-            CellError(CellErrorType.Unknown, "#UNKNOWN!"),
-            "",
-            "#ССЫЛКА!",
-        ]
+        [CellError(type=CellErrorType.Div0, value="#DIV/0!")],
+        [CellError(CellErrorType.Name, "#NAME?")],
+        [CellError(CellErrorType.Value, "#VALUE!")],
+        [CellError(CellErrorType.Null, "#NULL!")],
+        [CellError(CellErrorType.Ref, "#REF!")],
+        [CellError(CellErrorType.Num, "#NUM!")],
+        [CellError(CellErrorType.NA, "#N/A")],
     ]
-    rows = sheet.to_python(preserve_errors=True)
-    assert rows == expected
+    assert sheet.to_python() == list(sheet.iter_rows()) == [[""]] * len(expected)
+    assert sheet.to_python(preserve_errors=True) == expected
     assert list(sheet.iter_rows(preserve_errors=True)) == expected
-    error = rows[0][1]
+
+
+def test_xlsx_new_cell_errors():
+    reader = CalamineWorkbook.from_path(PATH / "new_error_values.xlsx")
+    sheet = reader.get_sheet_by_name("Cached")
+    assert sheet.to_python()[1] == ["#SPILL!", ""]
+    assert sheet.to_python(preserve_errors=True)[1:] == [
+        ["#SPILL!", CellError(CellErrorType.Spill, "#SPILL!")],
+        ["#CALC!", CellError(CellErrorType.Calc, "#CALC!")],
+        ["#FIELD!", CellError(CellErrorType.Field, "#FIELD!")],
+        ["#BLOCKED!", CellError(CellErrorType.Blocked, "#BLOCKED!")],
+        ["#CONNECT!", CellError(CellErrorType.Connect, "#CONNECT!")],
+        ["#BUSY!", CellError(CellErrorType.Busy, "#BUSY!")],
+        ["#UNKNOWN!", CellError(CellErrorType.Unknown, "#UNKNOWN!")],
+        ["#PYTHON!", CellError(CellErrorType.Python, "#PYTHON!")],
+        ["#GETTING_DATA", CellError(CellErrorType.GettingData, "#DATA!")],
+    ]
+
+    sheet = reader.get_sheet_by_name("Excel")
+    assert sheet.to_python(preserve_errors=True)[2] == [
+        "#CALC!",
+        CellError(CellErrorType.Value, "#VALUE!"),
+        "",
+    ]
+
+
+def test_xlsb_formula_errors():
+    reader = CalamineWorkbook.from_path(PATH / "formula_error_values.xlsb")
+    sheet = reader.get_sheet_by_index(0)
+    assert sheet.to_python()[0] == ["=NA()", ""]
+    assert next(sheet.iter_rows(preserve_errors=True)) == [
+        "=NA()",
+        CellError(CellErrorType.NA, "#N/A"),
+    ]
+
+
+def test_ods_cell_errors():
+    reader = CalamineWorkbook.from_path(PATH / "ods_error_values_de.ods")
+    sheet = reader.get_sheet_by_index(0)
+    assert sheet.to_python() == list(sheet.iter_rows()) == [[""]] * 7
+    rows = sheet.to_python(preserve_errors=True)
+    assert rows == list(sheet.iter_rows(preserve_errors=True))
+    assert rows[0] == [CellError(CellErrorType.Div0, "#DIV/0!")]
+    error = rows[1][0]
     assert error.type == CellErrorType.Other
-    assert str(error) == error.value == "#ССЫЛКА!"
+    assert str(error) == error.value == "#NV"
+    assert rows[3] == [CellError(CellErrorType.Other, "Fehler:509")]
 
 
 def test_xlsx_table_cell_error():
