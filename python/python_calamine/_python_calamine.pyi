@@ -131,8 +131,10 @@ class CalamineSheet:
     ) -> _Rows:
         """Return rows, skipping leading empty rows and columns unless skip_empty_area=False."""
 
+    # The two single-flag bool overloads overlap only when both flags are False.
+    # Each method's first overload handles that case.
     @typing.overload
-    def to_python(
+    def to_python(  # type: ignore[overload-overlap]
         self,
         skip_empty_area: bool = True,
         nrows: int | None = None,
@@ -164,6 +166,15 @@ class CalamineSheet:
         skip_empty_area: bool = True,
         nrows: int | None = None,
         *,
+        preserve_errors: typing.Literal[False] = False,
+        empty_as_none: bool,
+    ) -> _Rows | _RowsWithNone: ...
+    @typing.overload
+    def to_python(
+        self,
+        skip_empty_area: bool = True,
+        nrows: int | None = None,
+        *,
         preserve_errors: bool = False,
         empty_as_none: bool,
     ) -> _Rows | _RowsWithErrors | _RowsWithNone | _RowsWithBoth: ...
@@ -177,9 +188,9 @@ class CalamineSheet:
         """Iterate over worksheet rows."""
 
     @typing.overload
-    def iter_rows(
+    def iter_rows(  # type: ignore[overload-overlap]
         self, *, preserve_errors: bool, empty_as_none: typing.Literal[False] = False
-    ) -> typing.Iterator[list[_Cell] | list[_Cell | CellError]]: ...
+    ) -> typing.Iterator[list[_Cell]] | typing.Iterator[list[_Cell | CellError]]: ...
     @typing.overload
     def iter_rows(
         self,
@@ -194,6 +205,10 @@ class CalamineSheet:
         preserve_errors: typing.Literal[True],
         empty_as_none: typing.Literal[True],
     ) -> typing.Iterator[list[_Cell | CellError | None]]: ...
+    @typing.overload
+    def iter_rows(
+        self, *, preserve_errors: typing.Literal[False] = False, empty_as_none: bool
+    ) -> typing.Iterator[list[_Cell] | list[_Cell | None]]: ...
     @typing.overload
     def iter_rows(
         self, *, preserve_errors: bool = False, empty_as_none: bool
@@ -259,7 +274,7 @@ class CalamineTable:
         """Return the table data as rows."""
 
     @typing.overload
-    def to_python(
+    def to_python(  # type: ignore[overload-overlap]
         self, *, preserve_errors: bool, empty_as_none: typing.Literal[False] = False
     ) -> _Rows | _RowsWithErrors: ...
     @typing.overload
@@ -276,6 +291,10 @@ class CalamineTable:
         preserve_errors: typing.Literal[True],
         empty_as_none: typing.Literal[True],
     ) -> _RowsWithBoth: ...
+    @typing.overload
+    def to_python(
+        self, *, preserve_errors: typing.Literal[False] = False, empty_as_none: bool
+    ) -> _Rows | _RowsWithNone: ...
     @typing.overload
     def to_python(
         self, *, preserve_errors: bool = False, empty_as_none: bool
