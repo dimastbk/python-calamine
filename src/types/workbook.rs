@@ -3,14 +3,15 @@ use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 
 use calamine::{
-    open_workbook_auto, open_workbook_auto_from_rs, Error as CalamineCrateError, Reader, Sheets,
+    open_workbook_auto, open_workbook_auto_from_rs, Dimensions, Error as CalamineCrateError,
+    Reader, Sheets,
 };
 use pyo3::exceptions::{PyDeprecationWarning, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::PyType;
 use pyo3_file::PyFileLikeObject;
 
-use super::sheet::MergedCells;
+use super::sheet::LoadState;
 use crate::{
     CalamineSheet, CalamineTable, Error, SheetMetadata, WorkbookProperties, WorksheetNotFound,
 };
@@ -89,16 +90,16 @@ impl SheetsEnum {
         &mut self,
         name: &str,
         load: Option<bool>,
-    ) -> Result<MergedCells, Error> {
+    ) -> Result<LoadState<Vec<Dimensions>>, Error> {
         fn read_merged_cells<RS: Read + Seek>(
             sheets: &mut Sheets<RS>,
             name: &str,
             load: Option<bool>,
-        ) -> Result<MergedCells, Error> {
+        ) -> Result<LoadState<Vec<Dimensions>>, Error> {
             match sheets {
                 Sheets::Ods(_) if load == Some(true) => return Err(Error::MergedCellsNotSupported),
-                Sheets::Ods(_) => return Ok(MergedCells::NotSupported),
-                _ if load == Some(false) => return Ok(MergedCells::NotLoaded),
+                Sheets::Ods(_) => return Ok(LoadState::NotSupported),
+                _ if load == Some(false) => return Ok(LoadState::NotLoaded),
                 Sheets::Xls(xls) => xls
                     .merge_cells_by_sheet_name(name)
                     .map_err(CalamineCrateError::Xls),
@@ -109,7 +110,7 @@ impl SheetsEnum {
                     .merge_cells_by_sheet_name(name)
                     .map_err(CalamineCrateError::Xlsb),
             }
-            .map(MergedCells::Loaded)
+            .map(LoadState::Loaded)
             .map_err(Error::Calamine)
         }
 
