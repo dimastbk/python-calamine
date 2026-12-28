@@ -129,10 +129,10 @@ impl SheetMetadata {
     }
 }
 
-pub(super) enum MergedCells {
+pub(super) enum LoadState<T> {
     NotSupported,
     NotLoaded,
-    Loaded(Vec<Dimensions>),
+    Loaded(T),
 }
 
 #[pyclass]
@@ -140,11 +140,15 @@ pub struct CalamineSheet {
     #[pyo3(get)]
     name: String,
     range: Arc<Range<Data>>,
-    merged_cells: MergedCells,
+    merged_cells: LoadState<Vec<Dimensions>>,
 }
 
 impl CalamineSheet {
-    pub(super) fn new(name: String, range: Range<Data>, merged_cells: MergedCells) -> Self {
+    pub(super) fn new(
+        name: String,
+        range: Range<Data>,
+        merged_cells: LoadState<Vec<Dimensions>>,
+    ) -> Self {
         CalamineSheet {
             name,
             range: Arc::new(range),
@@ -242,9 +246,9 @@ impl CalamineSheet {
     #[getter]
     fn merged_cell_ranges(&self) -> PyResult<Vec<MergedCellRange>> {
         match &self.merged_cells {
-            MergedCells::NotSupported => Err(Error::MergedCellsNotSupported.into()),
-            MergedCells::NotLoaded => Err(Error::MergedCellsNotLoaded.into()),
-            MergedCells::Loaded(ranges) => Ok(ranges.iter().map(|d| (d.start, d.end)).collect()),
+            LoadState::NotSupported => Err(Error::MergedCellsNotSupported.into()),
+            LoadState::NotLoaded => Err(Error::MergedCellsNotLoaded.into()),
+            LoadState::Loaded(ranges) => Ok(ranges.iter().map(|d| (d.start, d.end)).collect()),
         }
     }
 }
