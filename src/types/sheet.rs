@@ -68,7 +68,41 @@ impl From<SheetVisible> for SheetVisibleEnum {
     }
 }
 
-type MergedCellRange = ((u32, u32), (u32, u32));
+type CellRange = ((u32, u32), (u32, u32));
+
+#[pyclass(eq, frozen, get_all, module = "python_calamine")]
+#[derive(PartialEq)]
+pub struct Hyperlink {
+    range: CellRange,
+    target: Option<String>,
+    location: Option<String>,
+    displayed_text: Option<String>,
+    tooltip: Option<String>,
+}
+
+#[pymethods]
+impl Hyperlink {
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        let target = self.target.as_deref().into_pyobject(py)?.repr()?;
+        let location = self.location.as_deref().into_pyobject(py)?.repr()?;
+        Ok(format!(
+            "Hyperlink(range={:?}, target={target}, location={location})",
+            self.range
+        ))
+    }
+}
+
+impl From<&calamine::Hyperlink> for Hyperlink {
+    fn from(link: &calamine::Hyperlink) -> Self {
+        Self {
+            range: (link.range.start, link.range.end),
+            target: link.target.clone(),
+            location: link.location.clone(),
+            displayed_text: link.displayed_text.clone(),
+            tooltip: link.tooltip.clone(),
+        }
+    }
+}
 
 #[pyclass(from_py_object)]
 #[derive(Clone, PartialEq)]
@@ -141,6 +175,7 @@ pub struct CalamineSheet {
     name: String,
     range: Arc<Range<Data>>,
     merged_cells: LoadState<Vec<Dimensions>>,
+    hyperlinks: LoadState<Vec<calamine::Hyperlink>>,
 }
 
 impl CalamineSheet {
@@ -148,11 +183,13 @@ impl CalamineSheet {
         name: String,
         range: Range<Data>,
         merged_cells: LoadState<Vec<Dimensions>>,
+        hyperlinks: LoadState<Vec<calamine::Hyperlink>>,
     ) -> Self {
         CalamineSheet {
             name,
             range: Arc::new(range),
             merged_cells,
+            hyperlinks,
         }
     }
 }
@@ -244,11 +281,20 @@ impl CalamineSheet {
     }
 
     #[getter]
-    fn merged_cell_ranges(&self) -> PyResult<Vec<MergedCellRange>> {
+    fn merged_cell_ranges(&self) -> PyResult<Vec<CellRange>> {
         match &self.merged_cells {
             LoadState::NotSupported => Err(Error::MergedCellsNotSupported.into()),
             LoadState::NotLoaded => Err(Error::MergedCellsNotLoaded.into()),
             LoadState::Loaded(ranges) => Ok(ranges.iter().map(|d| (d.start, d.end)).collect()),
+        }
+    }
+
+    #[getter]
+    fn hyperlinks(&self) -> PyResult<Vec<Hyperlink>> {
+        match &self.hyperlinks {
+            LoadState::NotSupported => Err(Error::HyperlinksNotSupported.into()),
+            LoadState::NotLoaded => Err(Error::HyperlinksNotLoaded.into()),
+            LoadState::Loaded(links) => Ok(links.iter().map(Hyperlink::from).collect()),
         }
     }
 }

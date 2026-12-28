@@ -63,6 +63,35 @@ For ODS files, explicitly passing `load_merged_cells=True` raises
 `sheet.merged_cell_ranges` on an ODS sheet raises `MergedCellsNotSupported`
 in either case. Both exceptions inherit from `CalamineError`.
 
+**Worksheet hyperlinks**
+
+Pass `load_hyperlinks=True` to `get_sheet_by_name()` or `get_sheet_by_index()`
+to read XLSX hyperlinks. This option defaults to `False` because reading
+hyperlinks requires an extra scan of the worksheet.
+
+```python
+with CalamineWorkbook.from_path("links.xlsx") as workbook:
+    sheet = workbook.get_sheet_by_name(
+        "Links", load_merged_cells=False, load_hyperlinks=True
+    )
+
+for link in sheet.hyperlinks:
+    print(link.range, link.target, link.location)
+```
+
+Each `Hyperlink` has a zero-based, inclusive `range` of worksheet coordinates.
+For example, B1:C2 is `((0, 1), (1, 2))`. External links have a `target`.
+Internal links use `location`, which can also point inside an external file.
+The optional `displayed_text` and `tooltip` come from the link metadata.
+Cell values stay unchanged. Excel `HYPERLINK()` formulas are not evaluated.
+
+`sheet.hyperlinks` returns an empty list if the sheet has no links and raises
+`HyperlinksNotLoaded` if loading was skipped on an XLSX sheet. For XLS, XLSB
+and ODS, requesting links or accessing the property raises
+`HyperlinksNotSupported`. Both exceptions inherit from `CalamineError`.
+
+**Reading rows**
+
 By default, Calamine skips empty rows and columns before the data. Set `skip_empty_area` to `False` to keep them. In this example, the data starts in A2, so the result includes an empty first row.
 ```python
 from python_calamine import CalamineWorkbook

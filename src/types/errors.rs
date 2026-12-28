@@ -5,6 +5,8 @@ use pyo3::{create_exception, PyErr};
 #[derive(Debug)]
 pub enum Error {
     Calamine(CalamineCrateError),
+    HyperlinksNotSupported,
+    HyperlinksNotLoaded,
     MergedCellsNotSupported,
     MergedCellsNotLoaded,
     TablesNotSupported,
@@ -13,6 +15,8 @@ pub enum Error {
 }
 
 create_exception!(python_calamine, CalamineError, PyException);
+create_exception!(python_calamine, HyperlinksNotSupported, CalamineError);
+create_exception!(python_calamine, HyperlinksNotLoaded, CalamineError);
 create_exception!(python_calamine, MergedCellsNotSupported, CalamineError);
 create_exception!(python_calamine, MergedCellsNotLoaded, CalamineError);
 create_exception!(python_calamine, PasswordError, CalamineError);
@@ -74,6 +78,12 @@ impl From<Error> for PyErr {
                 },
                 _ => CalamineError::new_err(calamine_error.to_string()),
             },
+            Error::HyperlinksNotSupported => HyperlinksNotSupported::new_err(
+                "Reading worksheet hyperlinks is only supported for XLSX workbooks.",
+            ),
+            Error::HyperlinksNotLoaded => HyperlinksNotLoaded::new_err(
+                "Hyperlinks were not loaded. Get the sheet with load_hyperlinks=True.",
+            ),
             Error::MergedCellsNotSupported => MergedCellsNotSupported::new_err(
                 "Reading merged cell ranges is not supported for ODS workbooks.",
             ),
