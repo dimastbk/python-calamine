@@ -51,15 +51,31 @@ workbook.get_sheet_by_name("Sheet1").to_python(skip_empty_area=False)
 # ]
 ```
 
-By default, spreadsheet errors and empty cells both become `""`. Pass
-`preserve_errors=True` to `sheet.to_python()`, `sheet.iter_rows()` or
-`table.to_python()` to receive a `CellError` for each error cell.
+By default, blank cells, empty strings, and spreadsheet errors all become
+`""`. The methods `sheet.to_python()`, `sheet.iter_rows()`, and
+`table.to_python()` accept two independent keyword arguments.
+
+- `empty_as_none=True` returns `None` for blank cells and any padding included
+  in the result. Empty strings stay `""` when the workbook stores them as text,
+  including cached formula results.
+- `preserve_errors=True` returns a `CellError` for each spreadsheet error.
+  With this option off, errors remain `""` even when `empty_as_none=True`.
+
+For example, if A1 contains a formula with a cached empty string and A2 is blank,
+you can distinguish them in one read.
+
+```python
+sheet = workbook.get_sheet_by_index(0)
+sheet.to_python(empty_as_none=True)
+# [["", "x"], [None, "x"]]
+```
+
+You can combine both options when iterating over rows.
 
 ```python
 from python_calamine import CellError
 
-sheet = workbook.get_sheet_by_index(0)
-for row in sheet.iter_rows(preserve_errors=True):
+for row in sheet.iter_rows(preserve_errors=True, empty_as_none=True):
     for cell in row:
         if isinstance(cell, CellError):
             print(cell.type, cell.value)

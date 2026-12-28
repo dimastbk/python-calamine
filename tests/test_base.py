@@ -233,6 +233,8 @@ def test_iter_rows_empty_sheet(filename):
 
     assert sheet.start is None
     assert sheet.end is None
+    assert sheet.to_python(empty_as_none=True) == []
+    assert list(sheet.iter_rows(empty_as_none=True)) == []
     rows = sheet.iter_rows()
 
     assert list(rows) == []
@@ -501,20 +503,57 @@ def test_ods_cell_errors():
     assert rows[3] == [CellError(CellErrorType.Other, "Fehler:509")]
 
 
-def test_xlsx_table_cell_error():
+def test_xls_empty_formula_and_missing_cell():
+    sheet = CalamineWorkbook.from_path(PATH / "empty-formula.xls").get_sheet_by_index(0)
+    assert sheet.to_python() == list(sheet.iter_rows()) == [["", "x"], ["", "x"]]
+    expected = [["", "x"], [None, "x"]]
+    assert sheet.to_python(empty_as_none=True) == expected
+    assert list(sheet.iter_rows(empty_as_none=True)) == expected
+
+
+def test_empty_as_none_padding():
+    sheet = CalamineWorkbook.from_path(PATH / "base.xlsx").get_sheet_by_name("Sheet3")
+    assert sheet.to_python(False, 2, empty_as_none=True) == [
+        [None] * 4,
+        [None, "line1", "line1", "line1"],
+    ]
+    assert sheet.to_python(nrows=1, empty_as_none=True) == [["line1"] * 3]
+    rows = sheet.iter_rows(empty_as_none=True)
+    assert next(rows) == [None] * 3
+    assert next(rows) == ["line1"] * 3
+
+
+@pytest.mark.parametrize(
+    "options, expected",
+    [
+        ({}, ["", "", ""]),
+        ({"empty_as_none": True}, [None, "", ""]),
+        ({"preserve_errors": True}, ["", "", CellError(CellErrorType.Div0, "#DIV/0!")]),
+        (
+            {"preserve_errors": True, "empty_as_none": True},
+            [None, "", CellError(CellErrorType.Div0, "#DIV/0!")],
+        ),
+    ],
+)
+def test_xlsx_blanks_strings_and_errors(options, expected):
     buffer = BytesIO()
     with ZipFile(PATH / "table-multiple.xlsx") as src, ZipFile(buffer, "w") as dst:
         for name in src.namelist():
             data = src.read(name)
             if name == "xl/worksheets/sheet1.xml":
+                data = data.replace(b'<c r="A2"><v>1</v></c>', b"")
+                data = data.replace(
+                    b'<c r="B2" t="s"><v>2</v></c>',
+                    b'<c r="B2" t="str"><f>""</f><v></v></c>',
+                )
                 data = data.replace(
                     b'<c r="C2"><v>50</v>', b'<c r="C2" t="e"><v>#DIV/0!</v>'
                 )
             dst.writestr(name, data)
     buffer.seek(0)
     reader = CalamineWorkbook.from_filelike(buffer, load_tables=True)
+    sheet = reader.get_sheet_by_name("Sheet1")
     table = reader.get_table_by_name("Inventory")
-    assert table.to_python()[0][2] == ""
-    assert table.to_python(preserve_errors=True)[0][2] == CellError(
-        CellErrorType.Div0, "#DIV/0!"
-    )
+    assert sheet.to_python(**options)[1] == expected
+    assert list(sheet.iter_rows(**options))[1] == expected
+    assert table.to_python(**options)[0] == expected
