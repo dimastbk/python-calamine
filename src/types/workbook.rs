@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{BufReader, Cursor, Read};
+use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 
 use calamine::{
@@ -88,35 +88,25 @@ impl SheetsEnum {
         &mut self,
         name: &str,
     ) -> Result<Option<Vec<calamine::Dimensions>>, Error> {
-        match self {
-            SheetsEnum::File(f) => match f {
-                Sheets::Xls(xls_f) => xls_f
-                    .merge_cells_by_sheet_name(name)
-                    .map(Some)
-                    .map_err(CalamineCrateError::Xls)
-                    .map_err(Error::Calamine),
-                Sheets::Xlsx(xlsx_f) => xlsx_f
-                    .merge_cells_by_sheet_name(name)
-                    .map(Some)
-                    .map_err(CalamineCrateError::Xlsx)
-                    .map_err(Error::Calamine),
-                _ => Ok(None),
-            },
-            SheetsEnum::FileLike(f) => match f {
-                Sheets::Xls(xls_f) => xls_f
-                    .merge_cells_by_sheet_name(name)
-                    .map(Some)
-                    .map_err(CalamineCrateError::Xls)
-                    .map_err(Error::Calamine),
-                Sheets::Xlsx(xlsx_f) => xlsx_f
-                    .merge_cells_by_sheet_name(name)
-                    .map(Some)
-                    .map_err(CalamineCrateError::Xlsx)
-                    .map_err(Error::Calamine),
-                _ => Ok(None),
-            },
-            SheetsEnum::None => Err(Error::WorkbookClosed),
+        fn read_merged_cells<RS: Read + Seek>(
+            sheets: &mut Sheets<RS>,
+            name: &str,
+        ) -> Result<Option<Vec<calamine::Dimensions>>, CalamineCrateError> {
+            let ranges = match sheets {
+                Sheets::Xls(xls) => xls.merge_cells_by_sheet_name(name)?,
+                Sheets::Xlsx(xlsx) => xlsx.merge_cells_by_sheet_name(name)?,
+                Sheets::Xlsb(xlsb) => xlsb.merge_cells_by_sheet_name(name)?,
+                Sheets::Ods(_) => return Ok(None),
+            };
+            Ok(Some(ranges))
         }
+
+        match self {
+            SheetsEnum::File(f) => read_merged_cells(f, name),
+            SheetsEnum::FileLike(f) => read_merged_cells(f, name),
+            SheetsEnum::None => return Err(Error::WorkbookClosed),
+        }
+        .map_err(Error::Calamine)
     }
 
     fn load_tables(&mut self) -> Result<(), Error> {

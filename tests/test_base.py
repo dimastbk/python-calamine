@@ -153,7 +153,19 @@ def test_xlsb_read():
     assert [] == reader.get_sheet_by_index(1).to_python()
     assert [] == reader.get_sheet_by_index(1).to_python(skip_empty_area=False)
 
-    assert None is reader.get_sheet_by_name("Merged Cells").merged_cell_ranges
+    assert reader.get_sheet_by_name("Merged Cells").merged_cell_ranges == [
+        ((0, 0), (1, 0)),
+        ((0, 1), (1, 1)),
+    ]
+    assert reader.get_sheet_by_name("Sheet1").merged_cell_ranges == []
+
+
+def test_xlsb_merged_cells_filelike():
+    reader = CalamineWorkbook.from_filelike(BytesIO((PATH / "base.xlsb").read_bytes()))
+    assert reader.get_sheet_by_index(3).merged_cell_ranges == [
+        ((0, 0), (1, 0)),
+        ((0, 1), (1, 1)),
+    ]
 
 
 def test_xlsx_read():
