@@ -223,10 +223,9 @@ class CalamineSheet:
     ) -> list[tuple[tuple[int, int], tuple[int, int]]] | None:
         """Return a copy of merged cell ranges.
 
-        Support only for xlsx/xls.
-
-        Returns:
-            list of merged cell ranges (tuple[start coordinate, end coordinate]) or None for unsupported format
+        For XLSX, XLS and XLSB, each range contains the start and end
+        coordinates as zero-based (row, column) pairs. Returns an empty
+        list if the sheet has no merged cells, or None for ODS.
         """
 
 @typing.final
