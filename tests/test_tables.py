@@ -11,7 +11,6 @@ from python_calamine import (
 PATH = Path(__file__).parent / "data"
 
 
-# NOTE: "table-multiple.xlsx" from tafia/calamine
 def test_table_names_xlsx():
     reader = CalamineWorkbook.from_object(
         PATH / "table-multiple.xlsx", load_tables=True

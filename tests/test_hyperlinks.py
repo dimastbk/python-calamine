@@ -13,7 +13,7 @@ from python_calamine import (
 )
 
 PATH = Path(__file__).parent / "data"
-LINKS = PATH / "hyperlinks_escaped.xlsx"  # From tafia/calamine
+LINKS = PATH / "hyperlinks_escaped.xlsx"
 
 
 def test_hyperlinks_xlsx():
