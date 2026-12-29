@@ -2,6 +2,7 @@ The following workbooks come unchanged from the [Calamine 0.40.0 test suite](htt
 
 - `errors.xlsx`
 - `formula_error_values.xlsb`
+- `hyperlinks_escaped.xlsx`
 - `new_error_values.xlsx`
 - `ods_error_values_de.ods`
 - `table-multiple.xlsx`

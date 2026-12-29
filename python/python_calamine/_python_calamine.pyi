@@ -92,6 +92,30 @@ class SheetMetadata:
     ) -> SheetMetadata: ...
 
 @typing.final
+class Hyperlink:
+    """A hyperlink declared in an XLSX worksheet."""
+
+    @property
+    def range(self) -> tuple[tuple[int, int], tuple[int, int]]:
+        """Inclusive start and end as zero-based (row, column) pairs on the sheet."""
+
+    @property
+    def target(self) -> str | None:
+        """External URL, email or file target. None for internal links."""
+
+    @property
+    def location(self) -> str | None:
+        """Location within this workbook or the target file, if specified."""
+
+    @property
+    def displayed_text(self) -> str | None:
+        """Optional display text in the hyperlink metadata. The cell value may differ."""
+
+    @property
+    def tooltip(self) -> str | None:
+        """Optional text displayed when hovering over the link."""
+
+@typing.final
 class CalamineSheet:
     name: str
     @property
@@ -229,6 +253,17 @@ class CalamineSheet:
         Raises:
             MergedCellsNotLoaded: If loading was disabled for XLSX, XLS or XLSB.
             MergedCellsNotSupported: If the workbook is ODS.
+        """
+
+    @property
+    def hyperlinks(self) -> list[Hyperlink]:
+        """Return a copy of the worksheet hyperlinks, excluding HYPERLINK formulas.
+
+        Returns an empty list if the sheet contains no hyperlinks.
+
+        Raises:
+            HyperlinksNotLoaded: If load_hyperlinks was False for an XLSX sheet.
+            HyperlinksNotSupported: If the workbook format is unsupported.
         """
 
 @typing.final
@@ -424,7 +459,11 @@ class CalamineWorkbook:
         exc_tb: types.TracebackType | None,
     ) -> None: ...
     def get_sheet_by_name(
-        self, name: str, *, load_merged_cells: bool = True
+        self,
+        name: str,
+        *,
+        load_merged_cells: bool = True,
+        load_hyperlinks: bool = False,
     ) -> CalamineSheet:
         """Get worksheet by name.
 
@@ -433,6 +472,7 @@ class CalamineWorkbook:
             load_merged_cells (bool): Set to False to skip merged cell ranges.
                 Omitting this argument emits a DeprecationWarning. The default
                 will change from True to False in a future release.
+            load_hyperlinks (bool): Load XLSX worksheet hyperlinks.
 
         Returns:
             CalamineSheet
@@ -442,10 +482,15 @@ class CalamineWorkbook:
             WorksheetNotFound: If worksheet not found in workbook.
             MergedCellsNotSupported: If load_merged_cells=True was explicitly
                 requested for an ODS workbook.
+            HyperlinksNotSupported: If load_hyperlinks=True for a non-XLSX workbook.
         """
 
     def get_sheet_by_index(
-        self, index: int, *, load_merged_cells: bool = True
+        self,
+        index: int,
+        *,
+        load_merged_cells: bool = True,
+        load_hyperlinks: bool = False,
     ) -> CalamineSheet:
         """Get worksheet by index.
 
@@ -454,6 +499,7 @@ class CalamineWorkbook:
             load_merged_cells (bool): Set to False to skip merged cell ranges.
                 Omitting this argument emits a DeprecationWarning. The default
                 will change from True to False in a future release.
+            load_hyperlinks (bool): Load XLSX worksheet hyperlinks.
 
         Returns:
             CalamineSheet
@@ -463,6 +509,7 @@ class CalamineWorkbook:
             WorksheetNotFound: If worksheet not found in workbook.
             MergedCellsNotSupported: If load_merged_cells=True was explicitly
                 requested for an ODS workbook.
+            HyperlinksNotSupported: If load_hyperlinks=True for a non-XLSX workbook.
         """
 
     def get_table_by_name(self, name: str) -> CalamineTable:
@@ -480,6 +527,8 @@ class CalamineWorkbook:
         """
 
 class CalamineError(Exception): ...
+class HyperlinksNotLoaded(CalamineError): ...
+class HyperlinksNotSupported(CalamineError): ...
 class MergedCellsNotLoaded(CalamineError): ...
 class MergedCellsNotSupported(CalamineError): ...
 class PasswordError(CalamineError): ...
@@ -508,6 +557,9 @@ __all__ = [
     "CalamineWorkbook",
     "CellError",
     "CellErrorType",
+    "Hyperlink",
+    "HyperlinksNotLoaded",
+    "HyperlinksNotSupported",
     "MergedCellsNotLoaded",
     "MergedCellsNotSupported",
     "PasswordError",
