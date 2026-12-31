@@ -536,6 +536,35 @@ def test_datetime_overflow():
     assert reader.get_sheet_by_index(0).to_python() == [["date"], [2994626.0]]
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (b"999999999", timedelta(days=999999999)),
+        (b"-999999999", timedelta(days=-999999999)),
+        (b"1000000000", 1000000000.0),
+        (b"-1000000000", -1000000000.0),
+        (b"1e+21", 1e21),
+    ],
+)
+def test_xlsx_duration_out_of_range(value, expected):
+    buffer = BytesIO()
+    with ZipFile(PATH / "base.xlsx") as src, ZipFile(buffer, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "xl/worksheets/sheet1.xml":
+                # 255:10:10
+                assert data.count(b"<v>10.6320601851852</v>") == 1
+                data = data.replace(
+                    b"<v>10.6320601851852</v>", b"<v>" + value + b"</v>"
+                )
+            dst.writestr(name, data)
+    buffer.seek(0)
+
+    rows = CalamineWorkbook.from_filelike(buffer).get_sheet_by_index(0).to_python()
+    assert rows[0][-1] == expected
+    assert type(rows[0][-1]) is type(expected)
+
+
 def test_xlsx_cell_errors():
     reader = CalamineWorkbook.from_path(PATH / "errors.xlsx")
     sheet = reader.get_sheet_by_name("Feuil1")

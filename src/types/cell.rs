@@ -10,6 +10,10 @@ const MINYEAR: i32 = 1;
 /// The largest year number allowed in a date or datetime object. MAXYEAR is 9999.
 const MAXYEAR: i32 = 9999;
 
+/// https://docs.python.org/3/library/datetime.html#datetime.timedelta.max
+/// The largest number of days allowed in a timedelta object.
+const MAXDAYS: i64 = 999_999_999;
+
 #[pyclass(eq, frozen, from_py_object)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum CellErrorType {
@@ -106,6 +110,14 @@ fn check_year_range<DT: Datelike>(value: DT) -> Option<DT> {
     }
 }
 
+fn check_timedelta_range(value: chrono::Duration) -> Option<chrono::Duration> {
+    if value < chrono::Duration::days(-MAXDAYS) || value >= chrono::Duration::days(MAXDAYS + 1) {
+        None
+    } else {
+        Some(value)
+    }
+}
+
 impl<'py> IntoPyObject<'py> for CellValue {
     type Target = PyAny;
     type Output = Bound<'py, Self::Target>;
@@ -167,7 +179,10 @@ impl CellValue {
             let dt = value.get_datetime().unwrap();
             let v = dt.as_f64();
             if dt.is_duration() {
-                value.as_duration().map(CellValue::Timedelta)
+                value
+                    .as_duration()
+                    .and_then(check_timedelta_range)
+                    .map(CellValue::Timedelta)
             } else if v < 1.0 {
                 value.as_time().map(CellValue::Time)
             } else if v == (v as u64) as f64 {
