@@ -90,6 +90,47 @@ Cell values stay unchanged. Excel `HYPERLINK()` formulas are not evaluated.
 and ODS, requesting links or accessing the property raises
 `HyperlinksNotSupported`. Both exceptions inherit from `CalamineError`.
 
+**Limiting worksheet size**
+
+A small file can hold two cells that are far apart, and the grid between them can
+take a lot of memory. Pass `max_cells` to `get_sheet_by_name()` or
+`get_sheet_by_index()` to stop reading an XLSX sheet before that grid is built.
+This option defaults to `None`, which sets no limit of its own.
+
+```python
+from python_calamine import CalamineWorkbook, CellLimitExceeded
+
+workbook = CalamineWorkbook.from_path("file.xlsx")
+try:
+    sheet = workbook.get_sheet_by_name(
+        "Sheet1", load_merged_cells=False, max_cells=1_000_000
+    )
+except CellLimitExceeded:
+    print("Sheet1 is too large")
+```
+
+The limit is the number of rows times the number of columns, from the first used
+cell to the last one, including the blank cells between them. Reading also stops if
+the file stores more than `max_cells` non-empty cells, for example by repeating an
+address.
+
+The limit applies to each sheet separately, not to the whole workbook. It does not
+cover:
+
+- Text. It is copied for each cell that uses it, so a long text used by many cells
+  can take a lot of memory.
+- Merged cell ranges and hyperlinks, if they are loaded.
+- `get_table_by_name()`, which reads the whole sheet without a limit.
+- The padding that `to_python(skip_empty_area=False)` and `iter_rows()` add before the
+  first used cell. If the data starts far from A1, `to_python(skip_empty_area=False)`
+  can run out of memory and abort the process.
+
+Calamine has its own limit of 100,000,000 cells, so a higher `max_cells` has the same
+effect as 100,000,000.
+
+For XLS, XLSB and ODS, passing `max_cells` raises `CellLimitNotSupported`. Both
+exceptions inherit from `CalamineError`.
+
 **Reading rows**
 
 By default, Calamine skips empty rows and columns before the data. Set `skip_empty_area` to `False` to keep them. In this example, the data starts in A2, so the result includes an empty first row.

@@ -6,9 +6,10 @@ mod workbook;
 mod workbook_properties;
 pub use cell::{CellError, CellErrorType, CellValue};
 pub use errors::{
-    CalamineError, Error, HyperlinksNotLoaded, HyperlinksNotSupported, MergedCellsNotLoaded,
-    MergedCellsNotSupported, PasswordError, TableNotFound, TablesNotLoaded, TablesNotSupported,
-    WorkbookClosed, WorksheetNotFound, XmlError, ZipError,
+    CalamineError, CellLimitExceeded, CellLimitNotSupported, Error, HyperlinksNotLoaded,
+    HyperlinksNotSupported, MergedCellsNotLoaded, MergedCellsNotSupported, PasswordError,
+    TableNotFound, TablesNotLoaded, TablesNotSupported, WorkbookClosed, WorksheetNotFound,
+    XmlError, ZipError,
 };
 pub use sheet::{CalamineSheet, Hyperlink, SheetMetadata, SheetTypeEnum, SheetVisibleEnum};
 pub use table::CalamineTable;

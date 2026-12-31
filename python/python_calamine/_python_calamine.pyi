@@ -464,6 +464,7 @@ class CalamineWorkbook:
         *,
         load_merged_cells: bool = True,
         load_hyperlinks: bool = False,
+        max_cells: int | None = None,
     ) -> CalamineSheet:
         """Get worksheet by name.
 
@@ -473,6 +474,9 @@ class CalamineWorkbook:
                 Omitting this argument emits a DeprecationWarning. The default
                 will change from True to False in a future release.
             load_hyperlinks (bool): Load XLSX worksheet hyperlinks.
+            max_cells (int | None): Stop reading an XLSX worksheet if the grid from
+                the first to the last used cell would hold more than this many cells,
+                or if the file stores more non-empty cells than this.
 
         Returns:
             CalamineSheet
@@ -483,6 +487,8 @@ class CalamineWorkbook:
             MergedCellsNotSupported: If load_merged_cells=True was explicitly
                 requested for an ODS workbook.
             HyperlinksNotSupported: If load_hyperlinks=True for a non-XLSX workbook.
+            CellLimitExceeded: If the worksheet exceeds max_cells.
+            CellLimitNotSupported: If max_cells is set for a non-XLSX workbook.
         """
 
     def get_sheet_by_index(
@@ -491,6 +497,7 @@ class CalamineWorkbook:
         *,
         load_merged_cells: bool = True,
         load_hyperlinks: bool = False,
+        max_cells: int | None = None,
     ) -> CalamineSheet:
         """Get worksheet by index.
 
@@ -500,6 +507,9 @@ class CalamineWorkbook:
                 Omitting this argument emits a DeprecationWarning. The default
                 will change from True to False in a future release.
             load_hyperlinks (bool): Load XLSX worksheet hyperlinks.
+            max_cells (int | None): Stop reading an XLSX worksheet if the grid from
+                the first to the last used cell would hold more than this many cells,
+                or if the file stores more non-empty cells than this.
 
         Returns:
             CalamineSheet
@@ -510,6 +520,8 @@ class CalamineWorkbook:
             MergedCellsNotSupported: If load_merged_cells=True was explicitly
                 requested for an ODS workbook.
             HyperlinksNotSupported: If load_hyperlinks=True for a non-XLSX workbook.
+            CellLimitExceeded: If the worksheet exceeds max_cells.
+            CellLimitNotSupported: If max_cells is set for a non-XLSX workbook.
         """
 
     def get_table_by_name(self, name: str) -> CalamineTable:
@@ -527,6 +539,8 @@ class CalamineWorkbook:
         """
 
 class CalamineError(Exception): ...
+class CellLimitExceeded(CalamineError): ...
+class CellLimitNotSupported(CalamineError): ...
 class HyperlinksNotLoaded(CalamineError): ...
 class HyperlinksNotSupported(CalamineError): ...
 class MergedCellsNotLoaded(CalamineError): ...
@@ -557,6 +571,8 @@ __all__ = [
     "CalamineWorkbook",
     "CellError",
     "CellErrorType",
+    "CellLimitExceeded",
+    "CellLimitNotSupported",
     "Hyperlink",
     "HyperlinksNotLoaded",
     "HyperlinksNotSupported",
