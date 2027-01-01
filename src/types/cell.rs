@@ -198,13 +198,12 @@ impl CellValue {
                     .map(CellValue::Date)
             }
             .unwrap_or(CellValue::String(v.to_owned()))
-        } else if value.is_duration_iso() {
-            value.as_time().map(CellValue::Time).unwrap_or(
-                value
-                    .get_duration_iso()
-                    .map(|s| CellValue::String(s.to_owned()))
-                    .unwrap_or(CellValue::Empty),
-            )
+        } else if let Data::DurationIso(v) = value {
+            value
+                .as_time()
+                .map(CellValue::Time)
+                .or_else(|| value.as_duration().map(CellValue::Timedelta))
+                .unwrap_or_else(|| CellValue::String(v.to_owned()))
         } else if value.is_bool() {
             value
                 .get_bool()
