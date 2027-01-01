@@ -3,10 +3,10 @@ use pyo3::prelude::*;
 mod types;
 use crate::types::{
     CalamineError, CalamineSheet, CalamineTable, CalamineWorkbook, CellError, CellErrorType,
-    CellValue, Error, Hyperlink, HyperlinksNotLoaded, HyperlinksNotSupported, MergedCellsNotLoaded,
-    MergedCellsNotSupported, PasswordError, SheetMetadata, SheetTypeEnum, SheetVisibleEnum,
-    TableNotFound, TablesNotLoaded, TablesNotSupported, WorkbookClosed, WorkbookProperties,
-    WorksheetNotFound, XmlError, ZipError,
+    CellLimitExceeded, CellLimitNotSupported, CellValue, Error, Hyperlink, HyperlinksNotLoaded,
+    HyperlinksNotSupported, MergedCellsNotLoaded, MergedCellsNotSupported, PasswordError,
+    SheetMetadata, SheetTypeEnum, SheetVisibleEnum, TableNotFound, TablesNotLoaded,
+    TablesNotSupported, WorkbookClosed, WorkbookProperties, WorksheetNotFound, XmlError, ZipError,
 };
 
 #[pyfunction]
@@ -33,6 +33,11 @@ fn _python_calamine(py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CalamineTable>()?;
     m.add_class::<WorkbookProperties>()?;
     m.add("CalamineError", py.get_type::<CalamineError>())?;
+    m.add("CellLimitExceeded", py.get_type::<CellLimitExceeded>())?;
+    m.add(
+        "CellLimitNotSupported",
+        py.get_type::<CellLimitNotSupported>(),
+    )?;
     m.add("HyperlinksNotLoaded", py.get_type::<HyperlinksNotLoaded>())?;
     m.add(
         "HyperlinksNotSupported",

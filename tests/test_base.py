@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 from datetime import date, datetime, time, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -10,6 +12,8 @@ from python_calamine import (
     CalamineWorkbook,
     CellError,
     CellErrorType,
+    CellLimitExceeded,
+    CellLimitNotSupported,
     MergedCellsNotLoaded,
     MergedCellsNotSupported,
     PasswordError,
@@ -654,3 +658,239 @@ def test_xlsx_blanks_strings_and_errors(options, expected):
     assert sheet.to_python(**options)[1] == expected
     assert list(sheet.iter_rows(**options))[1] == expected
     assert table.to_python(**options)[0] == expected
+
+
+def make_xlsx(sheet_data, dimension=b""):
+    buffer = BytesIO()
+    with ZipFile(PATH / "base.xlsx") as src, ZipFile(buffer, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "xl/worksheets/sheet1.xml":
+                data = (
+                    b'<worksheet xmlns="http://schemas.openxmlformats.org/'
+                    b'spreadsheetml/2006/main">'
+                    + dimension
+                    + b"<sheetData>"
+                    + sheet_data
+                    + b"</sheetData></worksheet>"
+                )
+            dst.writestr(name, data)
+    buffer.seek(0)
+    return buffer
+
+
+# B2:D3 is a grid of 6 cells with 3 of them used
+GRID = (
+    b'<row r="2"><c r="B2"><v>1</v></c><c r="D2"><v>2</v></c></row>'
+    b'<row r="3"><c r="C3"><v>3</v></c></row>'
+)
+FAR_CELLS = (
+    b'<row r="1"><c r="A1"><v>1</v></c></row>'
+    b'<row r="40000"><c r="CV40000"><v>2</v></c></row>'
+)
+
+
+@pytest.mark.parametrize(
+    "method, key", [("get_sheet_by_name", "Sheet1"), ("get_sheet_by_index", 0)]
+)
+@pytest.mark.parametrize("filelike", [True, False])
+def test_max_cells(method, key, filelike, tmp_path):
+    buffer = make_xlsx(GRID)
+    if filelike:
+        reader = CalamineWorkbook.from_filelike(buffer)
+    else:
+        path = tmp_path / "grid.xlsx"
+        path.write_bytes(buffer.getvalue())
+        reader = CalamineWorkbook.from_path(path)
+    get_sheet = getattr(reader, method)
+
+    for options in ({}, {"max_cells": None}, {"max_cells": 6}, {"max_cells": 7}):
+        sheet = get_sheet(key, load_merged_cells=False, **options)
+        assert (sheet.start, sheet.end) == ((1, 1), (2, 3))
+        assert sheet.to_python() == [[1.0, "", 2.0], ["", 3.0, ""]]
+    for max_cells in (5, 0):
+        with pytest.raises(CellLimitExceeded, match=f"max_cells={max_cells}"):
+            get_sheet(key, load_merged_cells=False, max_cells=max_cells)
+    with pytest.raises(OverflowError):
+        get_sheet(key, load_merged_cells=False, max_cells=-1)
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "any_sheets.xlsx",
+        "base.xlsx",
+        "errors.xlsx",
+        "issue139.xlsx",
+        "new_error_values.xlsx",
+        "table-multiple.xlsx",
+    ],
+)
+def test_max_cells_same_grid(filename):
+    reader = CalamineWorkbook.from_path(PATH / filename)
+    options = {"preserve_errors": True, "empty_as_none": True}
+    for name in reader.sheet_names:
+        sheet = reader.get_sheet_by_name(name, load_merged_cells=False)
+        size = sheet.height * sheet.width
+        limited = reader.get_sheet_by_name(
+            name, load_merged_cells=False, max_cells=size
+        )
+        assert (limited.start, limited.end) == (sheet.start, sheet.end)
+        assert limited.to_python(**options) == sheet.to_python(**options)
+        if size:
+            with pytest.raises(CellLimitExceeded):
+                reader.get_sheet_by_name(
+                    name, load_merged_cells=False, max_cells=size - 1
+                )
+
+
+@pytest.mark.parametrize(
+    "dimension", [b"", b'<dimension ref="A1"/>', b'<dimension ref="A1:XFD1048576"/>']
+)
+def test_max_cells_ignores_declared_dimension(dimension):
+    reader = CalamineWorkbook.from_filelike(make_xlsx(GRID, dimension))
+    sheet = reader.get_sheet_by_index(0, load_merged_cells=False, max_cells=6)
+    assert sheet.to_python() == [[1.0, "", 2.0], ["", 3.0, ""]]
+
+    reader = CalamineWorkbook.from_filelike(make_xlsx(FAR_CELLS, dimension))
+    with pytest.raises(CellLimitExceeded):
+        reader.get_sheet_by_index(0, load_merged_cells=False, max_cells=3_999_999)
+    sheet = reader.get_sheet_by_index(0, load_merged_cells=False, max_cells=4_000_000)
+    assert (sheet.height, sheet.width) == (40_000, 100)
+
+
+def test_max_cells_rows_out_of_order():
+    data = (
+        b'<row r="9"><c r="D9"><v>1</v></c><c r="C9"><v>2</v></c></row>'
+        b'<row r="2"><c r="B2"><v>3</v></c></row>'
+    )
+    reader = CalamineWorkbook.from_filelike(make_xlsx(data))
+    sheet = reader.get_sheet_by_index(0, load_merged_cells=False)
+    limited = reader.get_sheet_by_index(0, load_merged_cells=False, max_cells=24)
+    assert (limited.start, limited.end) == (sheet.start, sheet.end) == ((1, 1), (8, 3))
+    assert limited.to_python() == sheet.to_python()
+    with pytest.raises(CellLimitExceeded):
+        reader.get_sheet_by_index(0, load_merged_cells=False, max_cells=23)
+
+
+@pytest.mark.parametrize("options", [{}, {"max_cells": None}])
+def test_max_cells_default_has_no_limit(options):
+    reader = CalamineWorkbook.from_filelike(make_xlsx(FAR_CELLS))
+    sheet = reader.get_sheet_by_index(0, load_merged_cells=False, **options)
+    assert (sheet.height, sheet.width) == (40_000, 100)
+
+
+def test_max_cells_repeated_address():
+    data = b'<row r="1">' + b'<c r="A1"><v>1</v></c>' * 4 + b"</row>"
+    reader = CalamineWorkbook.from_filelike(make_xlsx(data))
+    with pytest.raises(CellLimitExceeded):
+        reader.get_sheet_by_index(0, load_merged_cells=False, max_cells=3)
+    sheet = reader.get_sheet_by_index(0, load_merged_cells=False, max_cells=4)
+    assert sheet.to_python() == [[1.0]]
+
+
+@pytest.mark.parametrize("data", [b"", b'<row r="9"><c r="Z9"></c></row>'])
+def test_max_cells_empty_sheet(data):
+    reader = CalamineWorkbook.from_filelike(make_xlsx(data))
+    sheet = reader.get_sheet_by_index(0, load_merged_cells=False, max_cells=0)
+    assert sheet.start is None
+    assert sheet.to_python() == []
+
+
+@pytest.mark.parametrize("filename", ["base.xls", "base.xlsb", "base.ods"])
+def test_max_cells_not_supported(filename):
+    reader = CalamineWorkbook.from_path(PATH / filename)
+    for max_cells in (0, 1_000_000):
+        with pytest.raises(CellLimitNotSupported, match="XLSX"):
+            reader.get_sheet_by_name(
+                "Sheet1", load_merged_cells=False, max_cells=max_cells
+            )
+    sheet = reader.get_sheet_by_name("Sheet1", load_merged_cells=False, max_cells=None)
+    assert sheet.height == 1
+
+
+def test_max_cells_errors():
+    assert issubclass(CellLimitExceeded, CalamineError)
+    assert issubclass(CellLimitNotSupported, CalamineError)
+    reader = CalamineWorkbook.from_path(PATH / "base.xlsx")
+    with pytest.raises(WorksheetNotFound):
+        reader.get_sheet_by_name("Sheet4", load_merged_cells=False, max_cells=1)
+    reader.close()
+    with pytest.raises(WorkbookClosed):
+        reader.get_sheet_by_index(0, load_merged_cells=False, max_cells=1)
+
+
+CORNERS = (
+    b'<row r="1"><c r="A1"><v>1</v></c></row>'
+    b'<row r="1048576"><c r="XFD1048576"><v>2</v></c></row>'
+)
+
+
+def test_max_cells_largest_grid():
+    reader = CalamineWorkbook.from_filelike(make_xlsx(CORNERS))
+    with pytest.raises(CellLimitExceeded):
+        reader.get_sheet_by_index(0, load_merged_cells=False, max_cells=1_000_000)
+    # Calamine's own limit of 100,000,000 cells still applies
+    with pytest.raises(CellLimitExceeded, match="max_cells=100000000"):
+        reader.get_sheet_by_index(0, load_merged_cells=False, max_cells=2**64 - 1)
+
+
+def test_max_cells_stops_at_first_cell_over_limit():
+    # A0 is not a valid address, so reading that far raises another error
+    data = GRID + b'<row r="4"><c r="A0"><v>4</v></c></row>'
+    reader = CalamineWorkbook.from_filelike(make_xlsx(data))
+    with pytest.raises(CellLimitExceeded):
+        reader.get_sheet_by_index(0, load_merged_cells=False, max_cells=5)
+    with pytest.raises(CalamineError) as error:
+        reader.get_sheet_by_index(0, load_merged_cells=False, max_cells=6)
+    assert error.type is CalamineError
+
+
+def test_max_cells_repeated_address_keeps_last_value():
+    data = b'<row r="1"><c r="A1"><v>1</v></c><c r="A1"><v>2</v></c></row>'
+    reader = CalamineWorkbook.from_filelike(make_xlsx(data))
+    for options in ({}, {"max_cells": 2}):
+        sheet = reader.get_sheet_by_index(0, load_merged_cells=False, **options)
+        assert sheet.to_python() == [[2.0]]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="needs RLIMIT_AS")
+@pytest.mark.parametrize(
+    "last_row, expected",
+    [
+        (b"", "(1, 1)"),
+        (
+            b'<row r="1048576"><c r="XFD1048576"><v>1</v></c></row>',
+            "CellLimitExceeded",
+        ),
+    ],
+)
+def test_max_cells_copies_only_text_that_is_kept(last_row, expected, tmp_path):
+    # 999 cells share a 1 MB string, so copying it for each cell needs about 1 GB
+    data = b'<row r="1">' + b'<c r="A1" t="s"><v>0</v></c>' * 999 + b"</row>"
+    path = tmp_path / "text.xlsx"
+    with ZipFile(make_xlsx(data + last_row)) as src, ZipFile(path, "w") as dst:
+        for name in src.namelist():
+            content = src.read(name)
+            if name == "xl/sharedStrings.xml":
+                content = b"<sst><si><t>" + b"x" * 1_000_000 + b"</t></si></sst>"
+            dst.writestr(name, content)
+    code = """
+import resource, sys
+from python_calamine import CalamineWorkbook, CellLimitExceeded
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+# Some Python builds reserve a lot of address space at startup, so add to that
+with open("/proc/self/statm") as statm:
+    used = int(statm.read().split()[0]) * resource.getpagesize()
+resource.setrlimit(resource.RLIMIT_AS, (used + 512 * 1024 * 1024,) * 2)
+reader = CalamineWorkbook.from_path(sys.argv[1])
+try:
+    sheet = reader.get_sheet_by_index(0, load_merged_cells=False, max_cells=1000)
+    print((sheet.height, sheet.width))
+except CellLimitExceeded:
+    print("CellLimitExceeded")
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(path)], capture_output=True, text=True
+    )
+    assert (result.returncode, result.stdout.strip()) == (0, expected), result.stderr

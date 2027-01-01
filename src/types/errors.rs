@@ -5,6 +5,8 @@ use pyo3::{create_exception, PyErr};
 #[derive(Debug)]
 pub enum Error {
     Calamine(CalamineCrateError),
+    CellLimitExceeded(u64),
+    CellLimitNotSupported,
     HyperlinksNotSupported,
     HyperlinksNotLoaded,
     MergedCellsNotSupported,
@@ -15,6 +17,8 @@ pub enum Error {
 }
 
 create_exception!(python_calamine, CalamineError, PyException);
+create_exception!(python_calamine, CellLimitExceeded, CalamineError);
+create_exception!(python_calamine, CellLimitNotSupported, CalamineError);
 create_exception!(python_calamine, HyperlinksNotSupported, CalamineError);
 create_exception!(python_calamine, HyperlinksNotLoaded, CalamineError);
 create_exception!(python_calamine, MergedCellsNotSupported, CalamineError);
@@ -78,6 +82,12 @@ impl From<Error> for PyErr {
                 },
                 _ => CalamineError::new_err(calamine_error.to_string()),
             },
+            Error::CellLimitExceeded(max_cells) => CellLimitExceeded::new_err(format!(
+                "The worksheet exceeds the limit of max_cells={max_cells}.",
+            )),
+            Error::CellLimitNotSupported => CellLimitNotSupported::new_err(
+                "Limiting worksheet cells with max_cells is only supported for XLSX workbooks.",
+            ),
             Error::HyperlinksNotSupported => HyperlinksNotSupported::new_err(
                 "Reading worksheet hyperlinks is only supported for XLSX workbooks.",
             ),

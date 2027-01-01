@@ -3,8 +3,8 @@ use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 
 use calamine::{
-    open_workbook_auto, open_workbook_auto_from_rs, Dimensions, Error as CalamineCrateError,
-    Reader, Sheets,
+    open_workbook_auto, open_workbook_auto_from_rs, Cell, Data, DataRef, Dimensions,
+    Error as CalamineCrateError, Range, Reader, Sheets, Xlsx, XlsxError, MAX_CELLS,
 };
 use pyo3::exceptions::{PyDeprecationWarning, PyTypeError};
 use pyo3::prelude::*;
@@ -78,10 +78,28 @@ impl SheetsEnum {
         .map(WorkbookProperties::from)
     }
 
-    fn worksheet_range(&mut self, name: &str) -> Result<calamine::Range<calamine::Data>, Error> {
+    fn worksheet_range(
+        &mut self,
+        name: &str,
+        max_cells: Option<u64>,
+    ) -> Result<Range<Data>, Error> {
+        fn read_range<RS: Read + Seek>(
+            sheets: &mut Sheets<RS>,
+            name: &str,
+            max_cells: Option<u64>,
+        ) -> Result<Range<Data>, Error> {
+            match (sheets, max_cells) {
+                (sheets, None) => sheets.worksheet_range(name).map_err(Error::Calamine),
+                (Sheets::Xlsx(xlsx), Some(max_cells)) => {
+                    xlsx_range_with_limit(xlsx, name, max_cells)
+                }
+                _ => Err(Error::CellLimitNotSupported),
+            }
+        }
+
         match self {
-            SheetsEnum::File(f) => f.worksheet_range(name).map_err(Error::Calamine),
-            SheetsEnum::FileLike(f) => f.worksheet_range(name).map_err(Error::Calamine),
+            SheetsEnum::File(f) => read_range(f, name, max_cells),
+            SheetsEnum::FileLike(f) => read_range(f, name, max_cells),
             SheetsEnum::None => Err(Error::WorkbookClosed),
         }
     }
@@ -217,6 +235,55 @@ impl SheetsEnum {
     }
 }
 
+// Build the same range as Xlsx::worksheet_range, but check the limit while reading cells.
+// The dimensions declared in the file can be wrong, so only real cell positions count.
+fn xlsx_range_with_limit<RS: Read + Seek>(
+    xlsx: &mut Xlsx<RS>,
+    name: &str,
+    max_cells: u64,
+) -> Result<Range<Data>, Error> {
+    let xlsx_error = |err| Error::Calamine(CalamineCrateError::Xlsx(err));
+    let mut reader = match xlsx.worksheet_cells_reader(name) {
+        Ok(reader) => reader,
+        Err(XlsxError::NotAWorksheet(_)) => return Ok(Range::default()),
+        Err(err) => return Err(xlsx_error(err)),
+    };
+
+    // Calamine's own limit still applies.
+    let max_cells = max_cells.min(MAX_CELLS as u64);
+    let mut cells = Vec::new();
+    let mut start = (u32::MAX, u32::MAX);
+    let mut end = (0, 0);
+    while let Some(cell) = reader.next_cell().map_err(xlsx_error)? {
+        if matches!(cell.get_value(), DataRef::Empty) {
+            continue;
+        }
+        let (row, col) = cell.get_position();
+        start = (start.0.min(row), start.1.min(col));
+        end = (end.0.max(row), end.1.max(col));
+        let grid = (u64::from(end.0 - start.0) + 1) * (u64::from(end.1 - start.1) + 1);
+        // Repeated addresses grow the list of cells without growing the grid.
+        if grid > max_cells || cells.len() as u64 >= max_cells {
+            return Err(Error::CellLimitExceeded(max_cells));
+        }
+        cells.push(cell);
+    }
+    if cells.is_empty() {
+        return Ok(Range::default());
+    }
+
+    // Keep the last value of a repeated address, and copy text only for that one.
+    cells.sort_by_key(Cell::get_position);
+    let mut range = Range::new(start, end);
+    for (i, cell) in cells.iter().enumerate() {
+        let position = cell.get_position();
+        if cells.get(i + 1).map(Cell::get_position) != Some(position) {
+            range.set_value(position, Data::from(cell.get_value().clone()));
+        }
+    }
+    Ok(range)
+}
+
 // Reserve None for an omitted argument. An explicit Python None is not a bool.
 fn explicit_bool(value: &Bound<'_, PyAny>) -> PyResult<Option<bool>> {
     value.extract().map(Some)
@@ -296,8 +363,8 @@ impl CalamineWorkbook {
 
     #[pyo3(
         name = "get_sheet_by_name",
-        signature = (name, *, load_merged_cells=None, load_hyperlinks=false),
-        text_signature = "($self, name, *, load_merged_cells=True, load_hyperlinks=False)"
+        signature = (name, *, load_merged_cells=None, load_hyperlinks=false, max_cells=None),
+        text_signature = "($self, name, *, load_merged_cells=True, load_hyperlinks=False, max_cells=None)"
     )]
     fn py_get_sheet_by_name(
         &mut self,
@@ -305,15 +372,16 @@ impl CalamineWorkbook {
         name: &str,
         #[pyo3(from_py_with = explicit_bool)] load_merged_cells: Option<bool>,
         load_hyperlinks: bool,
+        max_cells: Option<u64>,
     ) -> PyResult<CalamineSheet> {
         warn_implicit_load_merged_cells(py, load_merged_cells)?;
-        py.detach(|| self.get_sheet_by_name(name, load_merged_cells, load_hyperlinks))
+        py.detach(|| self.get_sheet_by_name(name, load_merged_cells, load_hyperlinks, max_cells))
     }
 
     #[pyo3(
         name = "get_sheet_by_index",
-        signature = (index, *, load_merged_cells=None, load_hyperlinks=false),
-        text_signature = "($self, index, *, load_merged_cells=True, load_hyperlinks=False)"
+        signature = (index, *, load_merged_cells=None, load_hyperlinks=false, max_cells=None),
+        text_signature = "($self, index, *, load_merged_cells=True, load_hyperlinks=False, max_cells=None)"
     )]
     fn py_get_sheet_by_index(
         &mut self,
@@ -321,9 +389,10 @@ impl CalamineWorkbook {
         index: usize,
         #[pyo3(from_py_with = explicit_bool)] load_merged_cells: Option<bool>,
         load_hyperlinks: bool,
+        max_cells: Option<u64>,
     ) -> PyResult<CalamineSheet> {
         warn_implicit_load_merged_cells(py, load_merged_cells)?;
-        py.detach(|| self.get_sheet_by_index(index, load_merged_cells, load_hyperlinks))
+        py.detach(|| self.get_sheet_by_index(index, load_merged_cells, load_hyperlinks, max_cells))
     }
 
     #[getter]
@@ -430,8 +499,9 @@ impl CalamineWorkbook {
         name: &str,
         load_merged_cells: Option<bool>,
         load_hyperlinks: bool,
+        max_cells: Option<u64>,
     ) -> PyResult<CalamineSheet> {
-        let range = self.sheets.worksheet_range(name)?;
+        let range = self.sheets.worksheet_range(name, max_cells)?;
         let merged_cells = self.sheets.worksheet_merge_cells(name, load_merged_cells)?;
         let hyperlinks = self.sheets.worksheet_hyperlinks(name, load_hyperlinks)?;
         Ok(CalamineSheet::new(
@@ -447,13 +517,14 @@ impl CalamineWorkbook {
         index: usize,
         load_merged_cells: Option<bool>,
         load_hyperlinks: bool,
+        max_cells: Option<u64>,
     ) -> PyResult<CalamineSheet> {
         let name = self
             .sheet_names
             .get(index)
             .ok_or_else(|| WorksheetNotFound::new_err(format!("Worksheet '{index}' not found")))?
             .to_string();
-        self.get_sheet_by_name(&name, load_merged_cells, load_hyperlinks)
+        self.get_sheet_by_name(&name, load_merged_cells, load_hyperlinks, max_cells)
     }
 
     fn get_table_by_name(&mut self, name: &str) -> PyResult<CalamineTable> {
