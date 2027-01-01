@@ -35,9 +35,7 @@ def test_ods_read():
             datetime(2010, 10, 10, 10, 10, 10),
             time(10, 10, 10),
             time(10, 10, 10, 100000),
-            # duration (255:10:10) isn't supported
-            # see https://github.com/tafia/calamine/pull/288 and https://github.com/chronotope/chrono/issues/579
-            "PT255H10M10S",
+            timedelta(hours=255, minutes=10, seconds=10),
         ],
     ]
 
@@ -57,14 +55,35 @@ def test_ods_read():
             datetime(2010, 10, 10, 10, 10, 10),
             time(10, 10, 10),
             time(10, 10, 10, 100000),
-            # duration (255:10:10) isn't supported
-            # see https://github.com/tafia/calamine/pull/288 and https://github.com/chronotope/chrono/issues/579
-            "PT255H10M10S",
+            timedelta(hours=255, minutes=10, seconds=10),
         ],
     ]
     assert data_skipped == reader.get_sheet_by_index(0).to_python()
     assert [] == reader.get_sheet_by_index(1).to_python()
     assert [] == reader.get_sheet_by_index(1).to_python(skip_empty_area=False)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (b"PT23H59M59S", time(23, 59, 59)),
+        (b"PT24H00M00S", timedelta(days=1)),
+        (b"PT36H00M00S", timedelta(hours=36)),
+        (b"PTinvalid", "PTinvalid"),
+    ],
+)
+def test_ods_duration(value, expected):
+    buffer = BytesIO()
+    with ZipFile(PATH / "base.ods") as src, ZipFile(buffer, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "content.xml":
+                data = data.replace(b"PT255H10M10S", value)
+            dst.writestr(name, data)
+    buffer.seek(0)
+    reader = CalamineWorkbook.from_filelike(buffer)
+    sheet = reader.get_sheet_by_index(0, load_merged_cells=False)
+    assert sheet.to_python()[-1][-1] == expected
 
 
 @pytest.mark.parametrize(
