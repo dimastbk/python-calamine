@@ -536,6 +536,34 @@ def test_datetime_overflow():
     assert reader.get_sheet_by_index(0).to_python() == [["date"], [2994626.0]]
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (b"-18260", -18260.0),
+        (b"-1.5", -1.5),
+        (b"-0.25", -0.25),
+        (b"0", time(0, 0)),
+        (b"0.25", time(6, 0)),
+        (b"1", date(1900, 1, 1)),
+        (b"1.5", datetime(1900, 1, 1, 12, 0)),
+    ],
+)
+def test_xlsx_date_before_epoch(value, expected):
+    buffer = BytesIO()
+    with ZipFile(PATH / "issue139.xlsx") as src, ZipFile(buffer, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "xl/worksheets/sheet1.xml":
+                assert data.count(b"<v>2994626</v>") == 1
+                data = data.replace(b"<v>2994626</v>", b"<v>" + value + b"</v>")
+            dst.writestr(name, data)
+    buffer.seek(0)
+
+    rows = CalamineWorkbook.from_filelike(buffer).get_sheet_by_index(0).to_python()
+    assert rows == [["date"], [expected]]
+    assert type(rows[1][0]) is type(expected)
+
+
 def test_xlsx_cell_errors():
     reader = CalamineWorkbook.from_path(PATH / "errors.xlsx")
     sheet = reader.get_sheet_by_name("Feuil1")
