@@ -168,6 +168,9 @@ impl CellValue {
             let v = dt.as_f64();
             if dt.is_duration() {
                 value.as_duration().map(CellValue::Timedelta)
+            } else if v < 0.0 {
+                // There are no dates before the epoch in Excel.
+                None
             } else if v < 1.0 {
                 value.as_time().map(CellValue::Time)
             } else if v == (v as u64) as f64 {
